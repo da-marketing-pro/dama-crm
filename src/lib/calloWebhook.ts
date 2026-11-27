@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { revalidatePath } from "next/cache";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { extractPhoneKeyAndRaw } from "@/lib/whatsappFilterUtils";
 
@@ -403,7 +404,121 @@ export async function ensureAutodialerStageIsUnsorted() {
     }
   }
 
+  // Фоново синхронизируем поля контактов автообзвона (Статус: Лид, Источник: автообзвон)
+  await syncAutodialerContactsCustomFields();
+
   return { targetPipeline, targetStage: unsortedStage };
+}
+
+export async function resolveCalloContactCustomFields(
+  existingCustom?: Record<string, unknown> | null
+): Promise<Record<string, unknown>> {
+  const result: Record<string, unknown> = {
+    ...(existingCustom && typeof existingCustom === "object" && !Array.isArray(existingCustom)
+      ? existingCustom
+      : {}),
+  };
+
+  const contactDefs = await prisma.customFieldDefinition.findMany({
+    where: { entityType: "CONTACT" },
+  });
+
+  // 1. Статус / Тип клиента: значение "Лид"
+  const statusDefs = contactDefs.filter((def) =>
+    /статус|тип.*клиент/i.test(def.name)
+  );
+
+  let leadStatusValue = "Лид";
+  if (statusDefs.length > 0) {
+    for (const def of statusDefs) {
+      let opts: string[] = [];
+      try {
+        opts = typeof def.options === "string" ? JSON.parse(def.options) : (def.options as string[]) || [];
+      } catch {
+        opts = [];
+      }
+      const matchedOpt = opts.find((o) => o.trim().toLowerCase() === "лид");
+      const val = matchedOpt || "Лид";
+      leadStatusValue = val;
+      if (!result[def.name]) {
+        result[def.name] = val;
+      }
+    }
+  }
+  if (!result["Статус"]) result["Статус"] = leadStatusValue;
+  if (!result["Тип клиента"]) result["Тип клиента"] = leadStatusValue;
+
+  // 2. Источник: значение "автообзвон"
+  const sourceDefs = contactDefs.filter((def) =>
+    /источник/i.test(def.name)
+  );
+
+  let autodialerSourceValue = "автообзвон";
+  if (sourceDefs.length > 0) {
+    for (const def of sourceDefs) {
+      let opts: string[] = [];
+      try {
+        opts = typeof def.options === "string" ? JSON.parse(def.options) : (def.options as string[]) || [];
+      } catch {
+        opts = [];
+      }
+      const matchedOpt = opts.find((o) => o.trim().toLowerCase() === "автообзвон");
+      const val = matchedOpt || "автообзвон";
+      autodialerSourceValue = val;
+      if (!result[def.name]) {
+        result[def.name] = val;
+      }
+    }
+  }
+  if (!result["Источник"]) result["Источник"] = autodialerSourceValue;
+  if (!result["Источник лида"]) result["Источник лида"] = autodialerSourceValue;
+
+  return result;
+}
+
+export async function syncAutodialerContactsCustomFields() {
+  try {
+    const autodialerContacts = await prisma.contact.findMany({
+      where: {
+        OR: [
+          { company: { contains: "автообзвон", mode: "insensitive" } },
+          { name: { contains: "автообзвон", mode: "insensitive" } },
+          {
+            deals: {
+              some: {
+                OR: [
+                  { title: { contains: "автообзвон", mode: "insensitive" } },
+                  { pipeline: { name: { contains: "автообзвон", mode: "insensitive" } } },
+                ],
+              },
+            },
+          },
+        ],
+      },
+    });
+
+    for (const contact of autodialerContacts) {
+      const existing = (contact.customFields as Record<string, unknown>) || {};
+      const resolved = await resolveCalloContactCustomFields(existing);
+
+      let hasChanges = false;
+      for (const [k, v] of Object.entries(resolved)) {
+        if (existing[k] !== v) {
+          hasChanges = true;
+          break;
+        }
+      }
+
+      if (hasChanges) {
+        await prisma.contact.update({
+          where: { id: contact.id },
+          data: { customFields: resolved as Prisma.InputJsonValue },
+        });
+      }
+    }
+  } catch (err) {
+    console.error("[syncAutodialerContactsCustomFields Error]:", err);
+  }
 }
 
 export async function processCalloLeadWebhook(
@@ -584,15 +699,14 @@ export async function processCalloLeadWebhook(
   let isNewContact = false;
   if (!contact) {
     isNewContact = true;
+    const initialCustomFields = await resolveCalloContactCustomFields();
     contact = await prisma.contact.create({
       data: {
         name: clientName || `Лид автообзвон (${cleanPhone})`,
         phone: cleanPhone,
         company: "Автообзвон Callo",
         assignedToId: assignedUserId,
-        customFields: {
-          "Источник лида": "Автообзвон",
-        },
+        customFields: initialCustomFields as Prisma.InputJsonValue,
       },
       include: {
         deals: {
@@ -600,6 +714,20 @@ export async function processCalloLeadWebhook(
         },
       },
     });
+  } else {
+    // Для существующего контакта гарантируем подстановку Статус = Лид и Источник = автообзвон
+    const existingCustom =
+      contact.customFields && typeof contact.customFields === "object" && !Array.isArray(contact.customFields)
+        ? (contact.customFields as Record<string, unknown>)
+        : {};
+    const updatedCustom = await resolveCalloContactCustomFields(existingCustom);
+    await prisma.contact.update({
+      where: { id: contact.id },
+      data: {
+        customFields: updatedCustom as Prisma.InputJsonValue,
+      },
+    });
+    contact.customFields = updatedCustom as Prisma.JsonValue;
   }
 
   // Находим воронку «Холодный автообзвон» и этап «Неразобранные»

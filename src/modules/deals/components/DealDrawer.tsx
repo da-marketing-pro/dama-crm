@@ -137,9 +137,44 @@ export function DealDrawer({
   const [contactCompany, setContactCompany] = useState(deal.contact.company || "");
   const [contactPhone, setContactPhone] = useState(deal.contact.phone || "");
   const [contactEmail, setContactEmail] = useState(deal.contact.email || "");
-  const [contactCustomFields, setContactCustomFields] = useState<Record<string, unknown>>(
-    (deal.contact.customFields as Record<string, unknown>) || {}
-  );
+  const [contactCustomFields, setContactCustomFields] = useState<Record<string, unknown>>(() => {
+    const raw = (deal.contact.customFields as Record<string, unknown>) || {};
+    const isAutodialer =
+      deal.title?.toLowerCase().includes("автообзвон") ||
+      deal.contact.company?.toLowerCase().includes("автообзвон") ||
+      deal.source === "Автообзвон" ||
+      pipelines.find((p) => p.id === deal.pipelineId)?.name?.toLowerCase().includes("автообзвон");
+
+    if (!isAutodialer) return raw;
+
+    const populated = { ...raw };
+
+    const statusDef = (initialFieldDefinitions || []).find(
+      (f) => f.entityType === "CONTACT" && /статус|тип.*клиент/i.test(f.name)
+    );
+    let leadVal = "Лид";
+    if (statusDef) {
+      const matchOpt = (statusDef.options || []).find((o) => o.trim().toLowerCase() === "лид");
+      if (matchOpt) leadVal = matchOpt;
+      if (!populated[statusDef.name]) populated[statusDef.name] = leadVal;
+    }
+    if (!populated["Статус"]) populated["Статус"] = leadVal;
+    if (!populated["Тип клиента"]) populated["Тип клиента"] = leadVal;
+
+    const sourceDef = (initialFieldDefinitions || []).find(
+      (f) => f.entityType === "CONTACT" && /источник/i.test(f.name)
+    );
+    let sourceVal = "автообзвон";
+    if (sourceDef) {
+      const matchOpt = (sourceDef.options || []).find((o) => o.trim().toLowerCase() === "автообзвон");
+      if (matchOpt) sourceVal = matchOpt;
+      if (!populated[sourceDef.name]) populated[sourceDef.name] = sourceVal;
+    }
+    if (!populated["Источник"]) populated["Источник"] = sourceVal;
+    if (!populated["Источник лида"]) populated["Источник лида"] = sourceVal;
+
+    return populated;
+  });
 
   // Tags state for deal
   const [dealTags, setDealTags] = useState<string[]>(
@@ -272,6 +307,40 @@ export function DealDrawer({
     if (res.success) {
       setCustomDealDefs(res.dealFields);
       setCustomContactDefs(res.contactFields);
+
+      // Для лидов автообзвона выравниваем значение по опциям выпадающих списков
+      const isAutodialer =
+        deal.title?.toLowerCase().includes("автообзвон") ||
+        deal.contact.company?.toLowerCase().includes("автообзвон") ||
+        deal.source === "Автообзвон" ||
+        pipelines.find((p) => p.id === deal.pipelineId)?.name?.toLowerCase().includes("автообзвон");
+
+      if (isAutodialer) {
+        setContactCustomFields((prev) => {
+          const updated = { ...prev };
+          const statusDef = res.contactFields.find((f: any) => /статус|тип.*клиент/i.test(f.name));
+          let leadVal = "Лид";
+          if (statusDef) {
+            const matchOpt = (statusDef.options || []).find((o: string) => o.trim().toLowerCase() === "лид");
+            if (matchOpt) leadVal = matchOpt;
+            if (!updated[statusDef.name]) updated[statusDef.name] = leadVal;
+          }
+          if (!updated["Статус"]) updated["Статус"] = leadVal;
+          if (!updated["Тип клиента"]) updated["Тип клиента"] = leadVal;
+
+          const sourceDef = res.contactFields.find((f: any) => /источник/i.test(f.name));
+          let sourceVal = "автообзвон";
+          if (sourceDef) {
+            const matchOpt = (sourceDef.options || []).find((o: string) => o.trim().toLowerCase() === "автообзвон");
+            if (matchOpt) sourceVal = matchOpt;
+            if (!updated[sourceDef.name]) updated[sourceDef.name] = sourceVal;
+          }
+          if (!updated["Источник"]) updated["Источник"] = sourceVal;
+          if (!updated["Источник лида"]) updated["Источник лида"] = sourceVal;
+
+          return updated;
+        });
+      }
     }
   };
 
