@@ -794,7 +794,10 @@ export function DealDrawer({
   }, [customContactDefs, standardContactFields]);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden flex items-stretch justify-end h-[100dvh] max-h-[100dvh]">
+    <div
+      style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
+      className="fixed inset-0 z-50 overflow-hidden flex items-stretch justify-end"
+    >
       {/* Backdrop */}
       <div
         onClick={onClose}
@@ -802,15 +805,18 @@ export function DealDrawer({
       />
 
       {/* amoCRM Dark Main Drawer */}
-      <div className="relative w-full max-w-[1280px] bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans h-full max-h-[100dvh] overflow-hidden">
+      <div
+        style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
+        className="relative w-full max-w-[1280px] bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans overflow-hidden"
+      >
         {/* ================= TOP HEADER (amoCRM Header) ================= */}
-        <div className="h-14 px-5 bg-[#0f1d2b] border-b border-[#1b324d] flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+        <div className="min-h-[48px] sm:h-14 px-2.5 sm:px-5 py-1.5 sm:py-0 bg-[#0f1d2b] border-b border-[#1b324d] flex items-center justify-between gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
             {/* Back Arrow */}
             <button
               onClick={onClose}
               title="Назад к воронке"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer shrink-0"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -821,16 +827,16 @@ export function DealDrawer({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Название сделки"
-              className="bg-transparent text-base md:text-lg font-bold text-white hover:bg-[#162838] focus:bg-[#162838] px-2 py-1 rounded-md border border-transparent focus:border-[#2e70e9] focus:outline-none transition-colors truncate max-w-sm md:max-w-md"
+              className="bg-transparent text-sm sm:text-base md:text-lg font-bold text-white hover:bg-[#162838] focus:bg-[#162838] px-1.5 sm:px-2 py-1 rounded-md border border-transparent focus:border-[#2e70e9] focus:outline-none transition-colors truncate flex-1 min-w-0 md:max-w-md"
             />
 
             {/* #ID Badge */}
-            <span className="text-xs font-mono text-slate-400 bg-[#162838] px-2 py-0.5 rounded border border-[#223c56]">
+            <span className="hidden sm:inline-flex text-xs font-mono text-slate-400 bg-[#162838] px-2 py-0.5 rounded border border-[#223c56] shrink-0">
               #{deal.id.slice(-8)}
             </span>
 
             {/* Deal Tags display & add button */}
-            <div className="flex flex-wrap items-center gap-1.5 max-w-sm sm:max-w-md">
+            <div className="flex flex-wrap items-center gap-1 sm:gap-1.5 shrink-0 max-w-[45vw] sm:max-w-md">
               {dealTags.map((tag, tIdx) => (
                 <span
                   key={tIdx}
@@ -856,15 +862,16 @@ export function DealDrawer({
                 <button
                   type="button"
                   onClick={() => setIsAddingDealTag(!isAddingDealTag)}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white bg-[#162838] hover:bg-[#1e3851] border border-[#223c56] hover:border-[#2e70e9] px-2.5 py-1 rounded cursor-pointer transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white bg-[#162838] hover:bg-[#1e3851] border border-[#223c56] hover:border-[#2e70e9] px-2 sm:px-2.5 py-1 rounded cursor-pointer transition-colors shrink-0"
                   title="Добавить тег сделки (например: рекламная кампания)"
                 >
                   <Tag className="w-3 h-3 text-blue-400" />
-                  <span>{dealTags.length > 0 ? "+ Тег" : "+ТЕГИРОВАТЬ"}</span>
+                  <span className="sm:hidden">+Тег</span>
+                  <span className="hidden sm:inline">{dealTags.length > 0 ? "+ Тег" : "+ТЕГИРОВАТЬ"}</span>
                 </button>
 
                 {isAddingDealTag && (
-                  <div className="absolute left-0 top-full mt-1.5 z-50 w-64 bg-[#0f1d2b] border border-[#2e70e9] rounded-xl shadow-2xl p-2.5 space-y-2 animate-in fade-in zoom-in-95 duration-150">
+                  <div className="fixed left-3 right-3 top-14 sm:absolute sm:left-0 sm:right-auto sm:top-full sm:mt-1.5 z-50 sm:w-64 bg-[#0f1d2b] border border-[#2e70e9] rounded-xl shadow-2xl p-2.5 space-y-2 animate-in fade-in zoom-in-95 duration-150">
                     <div className="flex items-center justify-between text-[11px] font-bold text-slate-300">
                       <span>Тегировать сделку</span>
                       <button
@@ -1002,15 +1009,15 @@ export function DealDrawer({
         </div>
 
         {/* ================= PIPELINE & STAGE PROGRESSION BAR ================= */}
-        <div className="px-5 py-2.5 bg-[#122232] border-b border-[#1b324d] flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center flex-wrap gap-2.5">
+        <div className="px-3 sm:px-5 py-2 sm:py-2.5 bg-[#122232] border-b border-[#1b324d] flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0 [.is-keyboard-open_&]:hidden md:[.is-keyboard-open_&]:flex">
+          <div className="flex items-center flex-wrap gap-2 min-w-0">
             {/* Воронка */}
-            <div className="relative">
+            <div className="relative min-w-0">
               <select
                 value={pipelineId}
                 disabled={isMovingStage}
                 onChange={(e) => handlePipelineSelect(e.target.value)}
-                className="bg-[#162838] border border-[#223c56] text-white text-xs font-bold rounded-lg px-2.5 py-1.5 pr-7 hover:bg-[#1b324d] focus:border-[#2e70e9] focus:outline-none appearance-none cursor-pointer transition-colors"
+                className="bg-[#162838] border border-[#223c56] text-white text-xs font-bold rounded-lg px-2.5 py-1.5 pr-7 hover:bg-[#1b324d] focus:border-[#2e70e9] focus:outline-none appearance-none cursor-pointer transition-colors max-w-[170px] sm:max-w-none truncate"
                 title="Воронка продаж"
               >
                 {pipelines.map((p) => (
@@ -1143,8 +1150,8 @@ export function DealDrawer({
         )}
 
         {/* Mobile View Switcher (md:hidden) */}
-        <div className="md:hidden flex items-center bg-[#122232] border-b border-[#1b324d] px-3 py-2 shrink-0">
-          <div className="grid grid-cols-2 w-full bg-[#162838] p-1 rounded-xl text-xs font-bold border border-[#223c56]">
+        <div className="md:hidden flex items-center bg-[#122232] border-b border-[#1b324d] px-3 py-1.5 shrink-0">
+          <div className="grid grid-cols-2 w-full bg-[#162838] p-0.5 rounded-xl text-xs font-bold border border-[#223c56]">
             <button
               type="button"
               onClick={() => setMobileActiveTab("left")}
@@ -1171,11 +1178,11 @@ export function DealDrawer({
         </div>
 
         {/* ================= 2-COLUMN MAIN BODY ================= */}
-        <div className="flex-1 min-h-0 overflow-hidden grid grid-cols-1 md:grid-cols-12 md:divide-x divide-[#1b324d]">
+        <div className="flex-1 min-h-0 overflow-hidden flex flex-col md:grid md:grid-cols-12 md:divide-x divide-[#1b324d]">
           {/* ================= LEFT COLUMN (5/12): AmoCRM Fields & Contact ================= */}
           <div
             className={cn(
-              "md:col-span-5 flex-col h-full min-h-0 overflow-hidden bg-[#0f1d2b]",
+              "md:col-span-5 flex-col flex-1 md:flex-none h-full min-h-0 overflow-hidden bg-[#0f1d2b]",
               mobileActiveTab === "left" ? "flex" : "hidden md:flex"
             )}
           >
@@ -2318,13 +2325,13 @@ export function DealDrawer({
             </div>
 
             {/* ====== BOTTOM SAVE BAR ====== */}
-            <div className="px-5 py-3 border-t border-[#1b324d] bg-[#122232] flex items-center justify-between shrink-0">
+            <div className="px-4 sm:px-5 pt-2.5 tg-safe-bottom border-t border-[#1b324d] bg-[#122232] flex items-center justify-between shrink-0">
               {leftTab === "settings" ? (
                 <>
                   <button
                     type="button"
                     onClick={() => setLeftTab("general")}
-                    className="px-5 py-2 bg-[#2e70e9] hover:bg-[#2358b8] text-white font-semibold text-xs rounded transition-colors shadow-md cursor-pointer flex items-center gap-1.5"
+                    className="px-5 py-2.5 sm:py-2 bg-[#2e70e9] hover:bg-[#2358b8] text-white font-semibold text-xs rounded-lg sm:rounded transition-colors shadow-md cursor-pointer flex items-center gap-1.5"
                   >
                     <Check className="w-4 h-4" />
                     <span>Готово</span>
@@ -2333,7 +2340,7 @@ export function DealDrawer({
                   <button
                     type="button"
                     onClick={() => setLeftTab("general")}
-                    className="text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                    className="px-3 py-2 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                   >
                     Вернуться к полям
                   </button>
@@ -2344,7 +2351,7 @@ export function DealDrawer({
                     type="button"
                     onClick={handleSaveFull}
                     disabled={isSaving}
-                    className="px-5 py-2 bg-[#2e70e9] hover:bg-[#2358b8] text-white font-semibold text-xs rounded transition-colors shadow-md disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
+                    className="px-5 py-2.5 sm:py-2 bg-[#2e70e9] hover:bg-[#2358b8] text-white font-semibold text-xs rounded-lg sm:rounded transition-colors shadow-md disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
                   >
                     <Check className="w-4 h-4" />
                     <span>{isSaving ? "Сохранение..." : "Сохранить"}</span>
@@ -2353,7 +2360,7 @@ export function DealDrawer({
                   <button
                     type="button"
                     onClick={onClose}
-                    className="text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                    className="px-3 py-2 text-xs text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                   >
                     Отмена
                   </button>
@@ -2365,14 +2372,24 @@ export function DealDrawer({
           {/* ================= RIGHT COLUMN (7/12): AmoCRM Feed & Composer OR WhatsApp ================= */}
           <div
             className={cn(
-              "md:col-span-7 flex-col h-full min-h-0 overflow-hidden bg-[#0a1520]",
+              "md:col-span-7 flex-col flex-1 md:flex-none h-full min-h-0 overflow-hidden bg-[#0a1520]",
               mobileActiveTab === "right" ? "flex" : "hidden md:flex"
             )}
           >
             {/* Top Toolbar on Right Column */}
-            <div className="h-12 px-3 sm:px-5 bg-[#0d1b2a] border-b border-[#1b324d] flex items-center justify-between shrink-0">
-              {/* Search & Filter */}
-              <div className="relative flex-1 max-w-xs">
+            <div
+              className={cn(
+                "h-10 sm:h-12 px-3 sm:px-5 bg-[#0d1b2a] border-b border-[#1b324d] flex items-center gap-2 shrink-0",
+                rightView === "whatsapp" ? "justify-end md:justify-between" : "justify-between"
+              )}
+            >
+              {/* Search & Filter (hidden on mobile when WhatsApp tab is active) */}
+              <div
+                className={cn(
+                  "relative flex-1 max-w-xs",
+                  rightView === "whatsapp" ? "hidden md:block" : "block"
+                )}
+              >
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5 pointer-events-none" />
                 <input
                   type="text"
@@ -2654,7 +2671,7 @@ export function DealDrawer({
               </div>
 
               {/* ====== DOCKED AMO COMPOSER ====== */}
-                <div className="p-4 bg-[#0d1b2a] border-t border-[#1b324d] shrink-0 space-y-3">
+                <div className="px-3 sm:px-4 pt-3 tg-safe-bottom bg-[#0d1b2a] border-t border-[#1b324d] shrink-0 space-y-2.5 sm:space-y-3">
                   {/* Composer Mode Selector: Примечание | Задача | Оплата | WhatsApp */}
                   <div className="flex items-center gap-2 border-b border-[#1b324d] pb-2 text-xs">
                     <button

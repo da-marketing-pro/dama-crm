@@ -89,6 +89,24 @@ export function EmbeddedWhatsappChat({
     }
   }, [messages]);
 
+  const scrollToLatest = useCallback(() => {
+    const scrollNow = () => {
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+      }
+    };
+    scrollNow();
+    setTimeout(scrollNow, 150);
+    setTimeout(scrollNow, 350);
+  }, []);
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    vv.addEventListener("resize", scrollToLatest);
+    return () => vv.removeEventListener("resize", scrollToLatest);
+  }, [scrollToLatest]);
+
   const handleSendMessage = async (payload: {
     messageType: WhatsappMessageType;
     textContent?: string;
@@ -133,7 +151,7 @@ export function EmbeddedWhatsappChat({
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
       {/* Mini Header */}
-      <div className="h-11 px-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
+      <div className="h-9 sm:h-11 px-3 sm:px-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <MessageCircle className="w-4 h-4 text-emerald-600" />
           <span className="text-xs font-bold text-slate-800">
@@ -337,6 +355,7 @@ export function EmbeddedWhatsappChat({
         templates={templates}
         draftText={draftText}
         onDraftConsumed={() => setDraftText("")}
+        onInputFocus={scrollToLatest}
       />
 
       {/* Lightbox Modal */}

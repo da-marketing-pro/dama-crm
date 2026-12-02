@@ -71,3 +71,26 @@ dialog::backdrop {
 .kanban-scroll-area::-webkit-scrollbar-thumb:hover {
   background: #64748b;
 }
+
+/* Prevent iOS Safari / Telegram WKWebView auto-zoom on input focus */
+@media (max-width: 767px) {
+  input,
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
+
+/* Safe-area bottom padding for Telegram Mini App and mobile screens */
+.tg-safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
+.is-tg-webapp .tg-safe-bottom {
+  padding-bottom: max(1.25rem, calc(env(safe-area-inset-bottom, 0px) + 0.625rem));
+}
+
+.is-keyboard-open .tg-safe-bottom,
+.is-tg-webapp.is-keyboard-open .tg-safe-bottom {
+  padding-bottom: 0.5rem;
+}

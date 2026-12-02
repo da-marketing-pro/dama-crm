@@ -29,6 +29,7 @@ interface ChatInputProps {
   templates?: WhatsappQuickTemplate[];
   draftText?: string;
   onDraftConsumed?: () => void;
+  onInputFocus?: () => void;
 }
 
 export function ChatInput({
@@ -37,6 +38,7 @@ export function ChatInput({
   templates = DEFAULT_WHATSAPP_QUICK_TEMPLATES,
   draftText,
   onDraftConsumed,
+  onInputFocus,
 }: ChatInputProps) {
   const [text, setText] = useState("");
   const [isRecording, setIsRecording] = useState(false);
@@ -165,7 +167,7 @@ export function ChatInput({
   };
 
   return (
-    <div className="p-2.5 sm:p-3 bg-white border-t border-slate-200 shrink-0 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))]">
+    <div className="px-2.5 pt-2 sm:p-3 bg-white border-t border-slate-200 shrink-0 tg-safe-bottom">
       {/* Hidden File Input */}
       <input
         ref={fileInputRef}
@@ -275,7 +277,7 @@ export function ChatInput({
                 </button>
 
                 {showTemplatesMenu && (
-                  <div className="absolute bottom-11 left-0 z-20 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 w-72 space-y-1">
+                  <div className="absolute bottom-11 left-0 z-20 bg-white rounded-2xl shadow-xl border border-slate-200 p-2 w-72 max-w-[calc(100vw-2rem)] space-y-1">
                     <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                       Быстрые шаблоны WhatsApp
                     </div>
@@ -298,20 +300,26 @@ export function ChatInput({
             )}
 
             {/* Textarea */}
-            <div className="flex-1 min-h-[38px] max-h-44 bg-slate-50 rounded-xl border border-slate-200 focus-within:ring-2 focus-within:ring-emerald-500/20 focus-within:border-emerald-500 transition-all flex items-center px-3 py-1.5">
+            <div className="flex-1 min-w-0 min-h-[40px] sm:min-h-[38px] max-h-44 bg-slate-50 rounded-xl border border-slate-200 focus-within:ring-2 focus-within:ring-emerald-500/20 focus-within:border-emerald-500 transition-all flex items-center px-3 py-1.5">
               <textarea
                 ref={textareaRef}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={handleKeyDown}
+                onFocus={() => {
+                  onInputFocus?.();
+                  setTimeout(() => {
+                    window.scrollTo(0, 0);
+                  }, 120);
+                }}
                 rows={text.includes("\n") ? Math.min(6, text.split("\n").length) : 1}
                 placeholder={
                   selectedAttachment
-                    ? "Добавьте комментарий к файлу..."
-                    : "Введите сообщение... (Enter для отправки)"
+                    ? "Добавьте комментарий..."
+                    : "Сообщение..."
                 }
                 disabled={disabled || isSending}
-                className="w-full bg-transparent text-xs text-slate-800 placeholder:text-slate-400 resize-none focus:outline-none max-h-36 leading-relaxed"
+                className="w-full bg-transparent text-base md:text-xs text-slate-800 placeholder:text-slate-400 resize-none focus:outline-none max-h-36 leading-relaxed"
               />
             </div>
 
@@ -320,7 +328,7 @@ export function ChatInput({
               <button
                 type="button"
                 onClick={() => setIsRecording(true)}
-                className="w-9 h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition-transform active:scale-95 cursor-pointer shadow-xs"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 flex items-center justify-center transition-transform active:scale-95 cursor-pointer shadow-xs shrink-0"
                 title="Записать голосовое сообщение"
               >
                 <Mic className="w-4 h-4" />
@@ -331,7 +339,7 @@ export function ChatInput({
                 type="button"
                 onClick={() => handleSendText()}
                 disabled={isSending || disabled}
-                className="w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition-transform active:scale-95 cursor-pointer shadow-sm disabled:opacity-50"
+                className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-center transition-transform active:scale-95 cursor-pointer shadow-sm disabled:opacity-50 shrink-0"
                 title="Отправить сообщение"
               >
                 <Send className="w-4 h-4" />
