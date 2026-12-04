@@ -1157,7 +1157,199 @@ export function TasksView({
         </div>
       ) : (
         /* ================= VIEW 2: TASKS LIST TABLE ================= */
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="space-y-2.5 md:space-y-0">
+          {/* Mobile Vertical Task Cards (< 768px) */}
+          <div className="md:hidden space-y-2.5">
+            {filteredTasks.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-slate-200 py-10 px-4 text-center text-slate-400 text-xs shadow-xs">
+                Нет задач в выбранной категории
+              </div>
+            ) : (
+              filteredTasks.map((task) => {
+                const isOverdue =
+                  !task.isCompleted && getLocalDateString(task.dueDate) < todayStr;
+                const isToday =
+                  !task.isCompleted && getLocalDateString(task.dueDate) === todayStr;
+                const typeInfo = getTaskTypeInfo(task.taskType);
+
+                return (
+                  <div
+                    key={task.id}
+                    className={`bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5 ${
+                      task.isCompleted ? "opacity-65 bg-slate-50/50" : ""
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5">
+                      <label className="min-w-[44px] min-h-[44px] -ml-2 -mt-2 flex items-center justify-center shrink-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={task.isCompleted}
+                          onChange={() => {
+                            if (task.isCompleted) {
+                              toggleTaskCompleted(task.id, false);
+                              router.refresh();
+                            } else {
+                              setCompletingTaskId(task.id);
+                            }
+                          }}
+                          className="rounded text-blue-600 cursor-pointer w-5 h-5"
+                        />
+                      </label>
+
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        {task.deal ? (
+                          <Link
+                            href={`/deals?dealId=${task.deal.id}`}
+                            className={`font-bold text-sm text-slate-900 hover:text-blue-600 block leading-snug ${
+                              task.isCompleted ? "line-through text-slate-400" : ""
+                            }`}
+                          >
+                            {task.title}
+                          </Link>
+                        ) : (
+                          <div
+                            className={`font-bold text-sm text-slate-900 leading-snug ${
+                              task.isCompleted ? "line-through text-slate-400" : ""
+                            }`}
+                          >
+                            {task.title}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[11px] font-semibold border ${typeInfo.badgeBg}`}
+                          >
+                            {typeInfo.label}
+                          </span>
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                              task.isCompleted
+                                ? "bg-emerald-100 text-emerald-800"
+                                : isOverdue
+                                ? "bg-rose-100 text-rose-800"
+                                : isToday
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-blue-100 text-blue-800"
+                            }`}
+                          >
+                            {task.isCompleted
+                              ? "Выполнено"
+                              : isOverdue
+                              ? "Просрочено"
+                              : isToday
+                              ? "На сегодня"
+                              : "Запланировано"}
+                          </span>
+                        </div>
+
+                        {task.resultComment && (
+                          <p className="text-[11px] text-emerald-700 italic bg-emerald-50 px-2 py-1 rounded border border-emerald-100">
+                            Результат: {task.resultComment}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    {(task.deal || task.contact) && (
+                      <div className="pl-9 space-y-1 text-xs">
+                        {task.deal && (
+                          <Link
+                            href={`/deals?dealId=${task.deal.id}`}
+                            className="font-semibold text-blue-600 flex items-center gap-1.5"
+                          >
+                            <Briefcase className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                            <span className="truncate">{task.deal.title}</span>
+                          </Link>
+                        )}
+                        {task.contact && (
+                          <div className="text-slate-500 flex items-center gap-1.5">
+                            <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span className="truncate">
+                              {task.contact.name}
+                              {task.contact.company ? ` (${task.contact.company})` : ""}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                      <div className="space-y-0.5 min-w-0">
+                        <div
+                          className={`flex items-center gap-1.5 text-xs ${
+                            isOverdue
+                              ? "text-rose-600 font-bold"
+                              : isToday
+                              ? "text-amber-600 font-bold"
+                              : "text-slate-700 font-medium"
+                          }`}
+                        >
+                          <Clock className="w-3.5 h-3.5 shrink-0" />
+                          <span>{formatDate(task.dueDate)}</span>
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate">
+                          Отв: {task.assignedTo.name}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        {task.taskType === "CALL" && (task.contact?.phone || task.deal?.contact?.phone) && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleCallAction(
+                                  task.contact?.phone || task.deal?.contact?.phone || "",
+                                  task.id
+                                )
+                              }
+                              className="min-w-[44px] min-h-[44px] rounded-xl bg-blue-50 active:bg-blue-100 text-blue-700 flex items-center justify-center cursor-pointer"
+                              aria-label="Позвонить"
+                            >
+                              <Phone className="w-4 h-4" />
+                            </button>
+                            <a
+                              href={`https://wa.me/${(
+                                task.contact?.phone ||
+                                task.deal?.contact?.phone ||
+                                ""
+                              ).replace(/\D/g, "")}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="min-w-[44px] min-h-[44px] rounded-xl bg-emerald-50 active:bg-emerald-100 text-emerald-700 flex items-center justify-center"
+                              aria-label="Открыть WhatsApp"
+                            >
+                              <MessageCircle className="w-4 h-4" />
+                            </a>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setEditingTask(task)}
+                          className="min-w-[44px] min-h-[44px] text-slate-500 active:bg-slate-100 rounded-xl flex items-center justify-center cursor-pointer"
+                          aria-label="Редактировать задачу"
+                        >
+                          <Settings className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteTask(task.id)}
+                          className="min-w-[44px] min-h-[44px] text-slate-400 active:text-rose-600 active:bg-rose-50 rounded-xl flex items-center justify-center cursor-pointer"
+                          aria-label="Удалить задачу"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Desktop Table (>= 768px — unchanged) */}
+          <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50/80 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
@@ -1366,26 +1558,33 @@ export function TasksView({
             </table>
           </div>
         </div>
+        </div>
       )}
 
       {/* ================= CREATE TASK MODAL ================= */}
       {isCreateOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
-          <div className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center p-0 md:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
+          <div className="w-full max-w-lg bg-white rounded-t-3xl md:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] md:max-h-[90vh] animate-in slide-in-from-bottom-4 md:slide-in-from-bottom-0 duration-200">
+            {/* Mobile Bottom Sheet Handle */}
+            <div className="md:hidden pt-2.5 pb-1 flex justify-center bg-slate-50 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-slate-300" />
+            </div>
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
               <div className="flex items-center gap-2">
                 <CheckSquare className="w-4 h-4 text-blue-600" />
                 <h3 className="text-sm font-bold text-slate-900">Поставить новую задачу</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setIsCreateOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-600 cursor-pointer"
+                aria-label="Закрыть"
+                className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-xl md:rounded-lg cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 md:w-4 md:h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTask} className="p-6 space-y-3.5">
+            <form onSubmit={handleCreateTask} className="p-4 sm:p-6 tg-safe-bottom md:pb-6 space-y-3.5 overflow-y-auto flex-1">
               {error && (
                 <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs">
                   {error}

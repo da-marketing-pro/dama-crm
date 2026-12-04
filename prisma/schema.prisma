@@ -74,6 +74,7 @@ model User {
   notes               ContactNote[]        @relation("AuthorNotes")
   dashboardWidgets    DashboardWidget[]
   passwordResetTokens PasswordResetToken[]
+  pushSubscriptions   PushSubscription[]
 
   @@index([recoveryEmail])
   @@map("users")
@@ -373,4 +374,18 @@ model TelegramSetting {
   updatedAt    DateTime  @updatedAt
 
   @@map("telegram_settings")
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@map("push_subscriptions")
 }

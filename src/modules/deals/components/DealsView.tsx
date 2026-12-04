@@ -267,7 +267,7 @@ export function DealsView({
           {isAdmin && (
             <button
               onClick={() => setIsAddingPipeline(!isAddingPipeline)}
-              className="text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] md:min-h-0 text-xs font-semibold px-3 md:px-2.5 py-2 md:py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center gap-1 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Воронка</span>
@@ -278,7 +278,7 @@ export function DealsView({
           {isAdmin && activePipeline && (
             <button
               onClick={() => setIsSettingsOpen(true)}
-              className="text-xs font-semibold px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center gap-1 cursor-pointer"
+              className="min-h-[44px] md:min-h-0 text-xs font-semibold px-3 md:px-2.5 py-2 md:py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors flex items-center gap-1 cursor-pointer"
             >
               <Settings className="w-3.5 h-3.5" />
               <span>Настроить этапы</span>
@@ -303,7 +303,7 @@ export function DealsView({
                 }
               }}
               placeholder="Поиск по телефону, компании, имени..."
-              className="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-white border border-slate-200 shadow-2xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium text-slate-900"
+              className="w-full min-h-[44px] md:min-h-0 pl-9 pr-10 md:pr-8 py-2 text-xs rounded-xl bg-white border border-slate-200 shadow-2xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all font-medium text-slate-900"
             />
             {searchQuery && (
               <button
@@ -312,10 +312,10 @@ export function DealsView({
                   setSearchQuery("");
                   setIsSearchOpen(false);
                 }}
-                className="absolute right-2.5 p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                className="absolute right-1 md:right-2.5 min-w-[40px] min-h-[40px] md:min-w-0 md:min-h-0 md:p-1 flex items-center justify-center rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
                 title="Очистить поиск"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 md:w-3.5 md:h-3.5" />
               </button>
             )}
           </div>
@@ -485,7 +485,7 @@ export function DealsView({
             setCreateDealDefaultStageId(undefined);
             setIsCreateDealOpen(true);
           }}
-          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm shadow-blue-500/20 transition-all cursor-pointer"
+          className="min-h-[44px] md:min-h-0 px-4 py-2.5 md:py-2 bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm shadow-blue-500/20 transition-all cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           <span>+ Новая сделка</span>

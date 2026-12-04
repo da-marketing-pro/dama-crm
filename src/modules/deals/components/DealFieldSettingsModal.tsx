@@ -215,18 +215,22 @@ export function DealFieldSettingsModal({
   ];
 
   const modalContent = (
-    <div className="fixed inset-0 z-[100] overflow-hidden flex items-center justify-center p-3 sm:p-6">
+    <div className="fixed inset-0 z-[100] overflow-hidden flex items-end md:items-center justify-center p-0 md:p-6">
       {/* Backdrop */}
       <div
         onClick={onClose}
         className="fixed inset-0 bg-black/75 backdrop-blur-xs transition-opacity duration-200"
       />
 
-      {/* Modal Card - amoCRM exact dark style */}
-      <div className="relative w-full max-w-2xl bg-[#0f1d2b] border border-[#223c56] rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] text-slate-200 animate-in fade-in zoom-in-95 duration-200">
+      {/* Modal Card - amoCRM exact dark style (Bottom Sheet on mobile) */}
+      <div className="relative w-full max-w-2xl bg-[#0f1d2b] border border-[#223c56] rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[94dvh] md:max-h-[90vh] tg-safe-bottom md:pb-0 text-slate-200 animate-in slide-in-from-bottom-4 md:fade-in md:zoom-in-95 duration-200">
+        {/* Mobile Bottom Sheet Handle */}
+        <div className="md:hidden pt-2.5 pb-1 flex justify-center shrink-0">
+          <div className="w-10 h-1 rounded-full bg-[#2b4a69]" />
+        </div>
         {/* Header */}
-        <div className="px-6 pt-5 pb-3 border-b border-[#1d354d] flex items-start justify-between gap-4">
-          <div>
+        <div className="px-4 sm:px-6 pt-3 sm:pt-5 pb-3 border-b border-[#1d354d] flex items-start justify-between gap-3">
+          <div className="min-w-0">
             <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
               Настройка полей карточки сделки
             </h2>
@@ -235,8 +239,10 @@ export function DealFieldSettingsModal({
             </p>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1d354d] transition-colors cursor-pointer"
+            aria-label="Закрыть"
+            className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center rounded-xl md:rounded-lg text-slate-400 hover:text-white hover:bg-[#1d354d] transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

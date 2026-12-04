@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { extractPhoneKeyAndRaw } from "@/lib/whatsappFilterUtils";
+import { sendPushToUser } from "@/lib/push";
 
 export interface CalloLastWebhookDebug {
   receivedAt: string;
@@ -824,6 +825,21 @@ export async function processCalloLeadWebhook(
   safeRevalidate("/contacts");
   safeRevalidate("/");
   safeRevalidate("/settings/whatsapp");
+
+  // Отправляем Web Push-уведомление ответственному менеджеру о новой заявке с автообзвона
+  const pushTargetUserId = contact.assignedToId || assignedUserId;
+  if (pushTargetUserId) {
+    void sendPushToUser(pushTargetUserId, {
+      title: createdDeal ? "Новая заявка (Автообзвон)" : "Повторный отклик (Автообзвон)",
+      body: clientName
+        ? `${clientName} (${cleanPhone}) — ${targetPipeline?.name || "Воронка"}`
+        : `Клиент ${cleanPhone} — ${targetPipeline?.name || "Воронка"}`,
+      url: dealId ? `/deals?dealId=${dealId}` : "/deals",
+      tag: `callo-lead-${dealId || contact.id}`,
+    }).catch((err) => {
+      console.error("[Callo WebPush Error]:", err);
+    });
+  }
 
   return {
     success: true as const,

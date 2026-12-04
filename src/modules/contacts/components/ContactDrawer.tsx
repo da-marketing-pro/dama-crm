@@ -122,43 +122,48 @@ export function ContactDrawer({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden">
+    <div
+      style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
+      className="fixed inset-0 z-50 overflow-hidden"
+    >
       {/* Backdrop */}
       <div
         onClick={onClose}
         className="absolute inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity duration-300"
       />
 
-      {/* Drawer Container (Sliding from Right) */}
-      <div className="absolute inset-y-0 right-0 w-full max-w-4xl bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300">
+      {/* Drawer Container (Full-screen on mobile, sliding from Right on desktop) */}
+      <div className="absolute inset-y-0 right-0 w-full max-w-4xl bg-white shadow-2xl flex flex-col border-l border-slate-200 animate-in slide-in-from-right duration-300 h-full overflow-hidden">
         {/* Drawer Top Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-md shadow-blue-500/20">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 pt-[max(0.75rem,env(safe-area-inset-top,0px))] md:pt-4 border-b border-slate-200 flex items-center justify-between bg-slate-50 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center font-bold text-sm shadow-md shadow-blue-500/20 shrink-0">
               {contact.name.charAt(0)}
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-slate-900">{contact.name}</h2>
-                <span className="text-[10px] text-slate-400 font-mono">#{contact.id.slice(-6)}</span>
+                <h2 className="text-base font-bold text-slate-900 truncate">{contact.name}</h2>
+                <span className="hidden sm:inline text-[10px] text-slate-400 font-mono shrink-0">#{contact.id.slice(-6)}</span>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-500 mt-0.5">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>Создан: {formatDate(contact.createdAt)}</span>
+                <Calendar className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">Создан: {formatDate(contact.createdAt)}</span>
               </div>
             </div>
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            aria-label="Закрыть карточку контакта"
+            className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-2 flex items-center justify-center rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Drawer Content (2 Columns Layout) */}
-        <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200">
+        <div className="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-200 tg-safe-bottom md:pb-0">
           {/* Left Column (5/12): Contact Info & Custom Fields */}
           <div className="md:col-span-5 p-6 space-y-6 overflow-y-auto">
             {basicError && (

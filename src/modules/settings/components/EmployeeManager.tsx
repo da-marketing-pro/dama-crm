@@ -337,8 +337,120 @@ export function EmployeeManager({
         </form>
       )}
 
-      {/* Employees Table */}
-      <div className="overflow-x-auto rounded-xl border border-slate-200">
+      {/* Mobile Employee Cards (< 768px) */}
+      <div className="md:hidden space-y-2.5">
+        {employees.map((emp) => {
+          const isCurrent = emp.id === currentUserId;
+          const isEmpAdmin = emp.role === "ADMIN";
+          return (
+            <div
+              key={emp.id}
+              className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-2.5 shadow-2xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-full bg-slate-100 text-slate-700 flex items-center justify-center font-bold text-sm shrink-0">
+                    {emp.name.charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-bold text-sm text-slate-900 flex items-center gap-1.5 flex-wrap">
+                      <span className="truncate">{emp.name}</span>
+                      {isCurrent && (
+                        <span className="text-[10px] text-blue-600 bg-blue-50 px-1.5 py-0.5 rounded font-semibold border border-blue-200">
+                          Вы
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-slate-500 text-xs truncate">{emp.email}</div>
+                  </div>
+                </div>
+
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${
+                    emp.isActive
+                      ? "bg-green-50 text-green-700 border border-green-200"
+                      : "bg-slate-100 text-slate-500 border border-slate-200"
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      emp.isActive ? "bg-green-500" : "bg-slate-400"
+                    }`}
+                  />
+                  <span>{emp.isActive ? "Активен" : "Блок"}</span>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-semibold ${
+                    isEmpAdmin
+                      ? "bg-amber-100 text-amber-800 border border-amber-200"
+                      : "bg-emerald-100 text-emerald-800 border border-emerald-200"
+                  }`}
+                >
+                  {isEmpAdmin ? (
+                    <>
+                      <Shield className="w-3 h-3 text-amber-600" />
+                      <span>Администратор</span>
+                    </>
+                  ) : (
+                    <>
+                      <User className="w-3 h-3 text-emerald-600" />
+                      <span>Менеджер</span>
+                    </>
+                  )}
+                </span>
+
+                <div className="text-slate-600 text-xs">
+                  <strong className="text-slate-800">{emp._count?.assignedDeals ?? 0}</strong> сд. /{" "}
+                  <strong className="text-slate-800">{emp._count?.assignedContacts ?? 0}</strong> конт.
+                </div>
+              </div>
+
+              {isAdmin && (
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(emp)}
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl border border-blue-200 text-blue-700 active:bg-blue-50 text-xs font-semibold cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Изменить</span>
+                  </button>
+                  {!isCurrent && (
+                    <>
+                      <button
+                        type="button"
+                        aria-label={emp.isActive ? "Заблокировать" : "Активировать"}
+                        onClick={() => handleToggleStatus(emp.id, emp.name)}
+                        className={`min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border transition-colors cursor-pointer ${
+                          emp.isActive
+                            ? "border-amber-200 text-amber-600 active:bg-amber-50"
+                            : "border-emerald-200 text-emerald-600 active:bg-emerald-50"
+                        }`}
+                      >
+                        <Power className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Удалить сотрудника"
+                        onClick={() => handleDelete(emp.id, emp.name)}
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl border border-rose-200 text-rose-600 active:bg-rose-50 transition-colors cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Desktop Employees Table (>= 768px — unchanged) */}
+      <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200">
         <table className="w-full text-left text-xs">
           <thead className="bg-slate-50 text-slate-600 font-semibold border-b border-slate-200 uppercase tracking-wider text-[11px]">
             <tr>
@@ -493,18 +605,22 @@ export function EmployeeManager({
 
       {/* Edit Employee Modal */}
       {editingEmployee && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg overflow-hidden animate-in fade-in zoom-in-95 duration-150">
-            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-4">
+          <div className="bg-white rounded-t-3xl md:rounded-2xl border border-slate-200 shadow-2xl w-full max-w-lg max-h-[92dvh] md:max-h-[90vh] flex flex-col overflow-hidden animate-in slide-in-from-bottom-4 md:fade-in md:zoom-in-95 duration-200">
+            {/* Mobile Bottom Sheet Handle */}
+            <div className="md:hidden pt-2.5 pb-1 flex justify-center bg-slate-50/70 shrink-0">
+              <div className="w-10 h-1 rounded-full bg-slate-300" />
+            </div>
+            <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-slate-100 flex items-center justify-between bg-slate-50/70 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
                   <KeyRound className="w-4 h-4" />
                 </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900">
+                <div className="min-w-0">
+                  <h4 className="text-sm font-bold text-slate-900 truncate">
                     Редактирование профиля
                   </h4>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 truncate">
                     {editingEmployee.id === currentUserId
                       ? "Ваша учетная запись (Администратор)"
                       : editingEmployee.name}
@@ -514,13 +630,14 @@ export function EmployeeManager({
               <button
                 type="button"
                 onClick={() => setEditingEmployee(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 cursor-pointer"
+                aria-label="Закрыть"
+                className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center rounded-xl md:rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-200/60 cursor-pointer shrink-0"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 md:w-4 md:h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleUpdate} className="p-6 space-y-4">
+            <form onSubmit={handleUpdate} className="p-4 sm:p-6 tg-safe-bottom md:pb-6 space-y-4 overflow-y-auto flex-1">
               {editError && (
                 <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />

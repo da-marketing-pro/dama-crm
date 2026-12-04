@@ -49,6 +49,7 @@ export function WhatsappChatView({
   const [activeRemoteJid, setActiveRemoteJid] = useState<string | null>(
     initialConversations.length > 0 ? initialConversations[0].remoteJid : null
   );
+  const [mobileShowChat, setMobileShowChat] = useState(false);
   const [messages, setMessages] = useState<WhatsappMessageItem[]>([]);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -244,65 +245,81 @@ export function WhatsappChatView({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-5.5rem)] -m-4 md:-m-6">
+    <div className="flex flex-col h-[calc(var(--app-height,100dvh)-8.75rem-env(safe-area-inset-bottom,0px))] md:h-[calc(100vh-5.5rem)] -m-3 sm:-m-4 md:-m-6">
       {/* Top Bar */}
-      <div className="h-13 bg-white border-b border-slate-200 px-4 md:px-6 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center">
+      <div className="min-h-[52px] bg-white border-b border-slate-200 px-3 sm:px-4 md:px-6 py-1.5 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
             <MessageCircle className="w-4 h-4" />
           </div>
-          <div>
-            <h1 className="text-sm font-bold text-slate-900 leading-tight">
+          <div className="min-w-0">
+            <h1 className="text-sm font-bold text-slate-900 leading-tight truncate">
               Чаты WhatsApp
             </h1>
-            <p className="text-[11px] text-slate-400">
+            <p className="hidden sm:block text-[11px] text-slate-400 truncate">
               Единый центр диалогов с клиентами и автосоздание лидов
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={handleManualRefresh}
             disabled={isRefreshing}
-            className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-lg text-xs flex items-center gap-1 transition-colors cursor-pointer"
+            className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl md:rounded-lg text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer"
             title="Обновить переписку"
+            aria-label="Обновить переписку"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin text-emerald-600" : ""}`} />
+            <RefreshCw className={`w-4 h-4 md:w-3.5 md:h-3.5 ${isRefreshing ? "animate-spin text-emerald-600" : ""}`} />
             <span className="hidden sm:inline">Обновить</span>
           </button>
 
           <Link
             href="/settings/whatsapp"
-            className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
+            className="min-h-[44px] md:min-h-0 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shadow-xs"
           >
-            <Settings className="w-3.5 h-3.5" />
-            <span>Настройка шлюза</span>
+            <Settings className="w-4 h-4 md:w-3.5 md:h-3.5" />
+            <span className="hidden sm:inline">Настройка шлюза</span>
+            <span className="sm:hidden">Шлюз</span>
           </Link>
         </div>
       </div>
 
-      {/* Main 3-Column Layout */}
-      <div className="flex-1 flex overflow-hidden">
+      {/* Main 3-Column Layout (List/Chat toggle on mobile, 3 columns on desktop) */}
+      <div className="flex-1 flex overflow-hidden min-h-0">
         {/* Left Column: Chat List */}
-        <ChatList
-          conversations={conversations}
-          activeRemoteJid={activeRemoteJid}
-          onSelectConversation={(jid) => setActiveRemoteJid(jid)}
-          searchQuery={searchQuery}
-          setSearchQuery={setSearchQuery}
-        />
+        <div
+          className={`${
+            mobileShowChat ? "hidden md:flex" : "flex"
+          } w-full md:w-auto h-full shrink-0`}
+        >
+          <ChatList
+            conversations={conversations}
+            activeRemoteJid={activeRemoteJid}
+            onSelectConversation={(jid) => {
+              setActiveRemoteJid(jid);
+              setMobileShowChat(true);
+            }}
+            searchQuery={searchQuery}
+            setSearchQuery={setSearchQuery}
+          />
+        </div>
 
         {/* Center Column: Chat Messages & Input */}
         {activeConversation ? (
-          <div className="flex-1 flex flex-col h-full overflow-hidden">
+          <div
+            className={`${
+              mobileShowChat ? "flex" : "hidden md:flex"
+            } flex-1 flex-col h-full min-w-0 overflow-hidden`}
+          >
             <ChatMessages
               conversation={activeConversation}
               messages={messages}
               onOpenContact={handleOpenContact}
               onOpenDeal={handleOpenDeal}
               onMarkWorkChat={handleOpenWorkChatDialog}
+              onBackToList={() => setMobileShowChat(false)}
             />
             <ChatInput
               onSendMessage={handleSendMessage}
@@ -311,7 +328,11 @@ export function WhatsappChatView({
             />
           </div>
         ) : (
-          <div className="flex-1 flex flex-col items-center justify-center p-8 text-center bg-slate-50">
+          <div
+            className={`${
+              mobileShowChat ? "flex" : "hidden md:flex"
+            } flex-1 flex-col items-center justify-center p-8 text-center bg-slate-50`}
+          >
             <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-600 flex items-center justify-center mb-4 shadow-sm">
               <MessageCircle className="w-8 h-8" />
             </div>

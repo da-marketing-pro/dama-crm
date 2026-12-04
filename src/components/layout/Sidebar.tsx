@@ -88,7 +88,7 @@ export function Sidebar() {
         )}
       >
         {/* Logo & App Header */}
-        <div className="h-16 flex items-center justify-between px-4 border-b border-[#2C3242]">
+        <div className="min-h-16 md:h-16 flex items-center justify-between px-4 pt-[env(safe-area-inset-top,0px)] md:pt-0 py-2 md:py-0 border-b border-[#2C3242]">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/logo.png"
@@ -103,11 +103,12 @@ export function Sidebar() {
             </div>
           </div>
 
-          {/* Close button on mobile */}
+          {/* Close button on mobile (44x44px touch target) */}
           <button
             type="button"
             onClick={closeMobileMenu}
-            className="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#2C3242] transition-colors cursor-pointer"
+            aria-label="Закрыть меню"
+            className="md:hidden min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-[#2C3242] transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -125,8 +126,9 @@ export function Sidebar() {
             <Link
               key={item.href}
               href={item.href}
+              onClick={closeMobileMenu}
               className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all group relative",
+                "flex items-center gap-3 px-3 py-2.5 min-h-[44px] rounded-xl text-sm font-medium transition-all group relative",
                 item.active
                   ? "bg-blue-600 text-white shadow-lg shadow-blue-600/30"
                   : "text-slate-300 hover:bg-[#2A2F3D] hover:text-white"
@@ -177,7 +179,7 @@ export function Sidebar() {
       </div>
 
       {/* Bottom User Profile Section */}
-      <div className="p-3 border-t border-[#2C3242] bg-[#181B24]">
+      <div className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] md:pb-3 border-t border-[#2C3242] bg-[#181B24]">
         <div className="flex items-center gap-3 p-2 rounded-xl bg-[#222735] border border-[#2E3547]">
           <div className="w-9 h-9 rounded-lg bg-slate-700 flex items-center justify-center text-white font-bold text-xs shrink-0">
             {isAdmin ? (
@@ -205,7 +207,8 @@ export function Sidebar() {
           <button
             onClick={() => signOut({ callbackUrl: "/login" })}
             title="Выйти"
-            className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-[#2F3649] rounded-lg transition-colors cursor-pointer"
+            aria-label="Выйти из системы"
+            className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center text-slate-400 hover:text-rose-400 hover:bg-[#2F3649] rounded-lg transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4" />
           </button>

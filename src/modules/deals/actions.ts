@@ -3,6 +3,7 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { sendPushToUser } from "@/lib/push";
 import { Currency, FieldType, Prisma, Role, StageType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -126,6 +127,19 @@ export async function createDeal(data: {
           : {}),
       },
     });
+
+    if (deal.assignedToId) {
+      void sendPushToUser(deal.assignedToId, {
+        title: "Новая сделка в CRM",
+        body: data.contactName?.trim()
+          ? `${deal.title} — ${data.contactName.trim()}`
+          : deal.title,
+        url: `/deals?dealId=${deal.id}`,
+        tag: `new-deal-${deal.id}`,
+      }).catch((err) => {
+        console.error("[CreateDeal WebPush Error]:", err);
+      });
+    }
 
     revalidatePath("/deals");
     revalidatePath("/contacts");

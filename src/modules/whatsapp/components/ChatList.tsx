@@ -93,17 +93,17 @@ export function ChatList({
   };
 
   return (
-    <div className="w-80 md:w-88 border-r border-slate-200 bg-white flex flex-col h-full shrink-0">
+    <div className="w-full md:w-80 lg:w-88 border-r border-slate-200 bg-white flex flex-col h-full shrink-0">
       {/* Search Header */}
-      <div className="p-3.5 border-b border-slate-100 space-y-2.5">
+      <div className="p-3 sm:p-3.5 border-b border-slate-100 space-y-2.5">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Поиск диалогов или сообщений..."
-            className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
+            className="w-full min-h-[44px] md:min-h-0 pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 transition-all"
           />
         </div>
 
@@ -112,7 +112,7 @@ export function ChatList({
           <button
             type="button"
             onClick={() => setFilterType("all")}
-            className={`flex-1 py-1 rounded-md text-center transition-all cursor-pointer ${
+            className={`flex-1 min-h-[38px] md:min-h-0 py-1 rounded-md text-center transition-all cursor-pointer ${
               filterType === "all" ? "bg-white text-slate-900 shadow-xs font-semibold" : "hover:text-slate-900"
             }`}
           >
@@ -121,7 +121,7 @@ export function ChatList({
           <button
             type="button"
             onClick={() => setFilterType("deals")}
-            className={`flex-1 py-1 rounded-md text-center transition-all cursor-pointer ${
+            className={`flex-1 min-h-[38px] md:min-h-0 py-1 rounded-md text-center transition-all cursor-pointer ${
               filterType === "deals" ? "bg-white text-slate-900 shadow-xs font-semibold" : "hover:text-slate-900"
             }`}
           >
@@ -130,7 +130,7 @@ export function ChatList({
           <button
             type="button"
             onClick={() => setFilterType("nodeals")}
-            className={`flex-1 py-1 rounded-md text-center transition-all cursor-pointer ${
+            className={`flex-1 min-h-[38px] md:min-h-0 py-1 rounded-md text-center transition-all cursor-pointer ${
               filterType === "nodeals" ? "bg-white text-slate-900 shadow-xs font-semibold" : "hover:text-slate-900"
             }`}
           >

@@ -74,11 +74,25 @@ dialog::backdrop {
 
 /* Prevent iOS Safari / Telegram WKWebView auto-zoom on input focus */
 @media (max-width: 767px) {
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   input,
   textarea,
   select {
     font-size: 16px !important;
   }
+}
+
+/* iOS Safe Area helpers (Dynamic Island / Notch & Home Indicator) */
+.ios-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.ios-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Safe-area bottom padding for Telegram Mini App and mobile screens */
@@ -93,4 +107,12 @@ dialog::backdrop {
 .is-keyboard-open .tg-safe-bottom,
 .is-tg-webapp.is-keyboard-open .tg-safe-bottom {
   padding-bottom: 0.5rem;
+}
+
+/* Hide mobile bottom navigation and install banner when virtual keyboard is open */
+@media (max-width: 767px) {
+  .is-keyboard-open .mobile-bottom-nav,
+  .is-keyboard-open .ios-install-banner {
+    display: none;
+  }
 }

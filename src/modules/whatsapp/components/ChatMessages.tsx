@@ -17,6 +17,7 @@ import {
   Building,
   User,
   ShieldBan,
+  ChevronLeft,
 } from "lucide-react";
 
 interface ChatMessagesProps {
@@ -25,6 +26,7 @@ interface ChatMessagesProps {
   onOpenContact?: () => void;
   onOpenDeal?: () => void;
   onMarkWorkChat?: () => void;
+  onBackToList?: () => void;
 }
 
 export function ChatMessages({
@@ -33,6 +35,7 @@ export function ChatMessages({
   onOpenContact,
   onOpenDeal,
   onMarkWorkChat,
+  onBackToList,
 }: ChatMessagesProps) {
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
@@ -53,44 +56,58 @@ export function ChatMessages({
   return (
     <div className="flex-1 flex flex-col h-full bg-[#EFEAE2]/40 relative overflow-hidden">
       {/* Chat Header */}
-      <div className="h-14 px-4 bg-white border-b border-slate-200 flex items-center justify-between shrink-0 z-10 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+      <div className="min-h-14 px-2 sm:px-4 py-1.5 sm:py-0 bg-white border-b border-slate-200 flex items-center justify-between gap-2 shrink-0 z-10 shadow-xs">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          {onBackToList && (
+            <button
+              type="button"
+              onClick={onBackToList}
+              aria-label="Назад к списку чатов"
+              className="md:hidden min-w-[44px] min-h-[44px] -ml-1 flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 active:bg-slate-200 shrink-0 cursor-pointer"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+          )}
+          <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-xs shadow-xs shrink-0">
             {conversation.contactName.slice(0, 2).toUpperCase()}
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs font-bold text-slate-900">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <h2 className="text-xs font-bold text-slate-900 truncate">
                 {conversation.contactName}
               </h2>
               {conversation.contactPhone && (
-                <span className="text-[11px] text-slate-500 font-mono">
+                <span className="hidden sm:inline text-[11px] text-slate-500 font-mono shrink-0">
                   {conversation.contactPhone}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2 text-[10px] text-slate-400">
-              <span className="flex items-center gap-1">
+            <div className="flex items-center gap-1.5 text-[10px] text-slate-400 truncate">
+              <span className="flex items-center gap-1 shrink-0">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                WhatsApp онлайн
+                <span className="hidden sm:inline">WhatsApp онлайн</span>
+                <span className="sm:hidden font-mono text-slate-500">
+                  {conversation.contactPhone || "онлайн"}
+                </span>
               </span>
               {conversation.company && (
-                <span>• {conversation.company}</span>
+                <span className="hidden sm:inline truncate">• {conversation.company}</span>
               )}
             </div>
           </div>
         </div>
 
         {/* Quick action buttons in header */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 sm:gap-2 shrink-0">
           {conversation.contactId && onOpenContact && (
             <button
               type="button"
               onClick={onOpenContact}
-              className="px-2.5 py-1 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              aria-label="Открыть контакт"
+              className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:px-2.5 md:py-1 text-slate-600 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 rounded-xl md:rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
             >
-              <User className="w-3.5 h-3.5" />
-              <span>Контакт</span>
+              <User className="w-4 h-4 md:w-3.5 md:h-3.5" />
+              <span className="hidden md:inline">Контакт</span>
             </button>
           )}
 
@@ -98,10 +115,11 @@ export function ChatMessages({
             <button
               type="button"
               onClick={onOpenDeal}
-              className="px-2.5 py-1 text-white rounded-lg text-xs font-semibold flex items-center gap-1 transition-opacity hover:opacity-90 cursor-pointer shadow-xs"
+              className="min-h-[44px] md:min-h-0 px-2.5 py-1 text-white rounded-xl md:rounded-lg text-xs font-semibold flex items-center gap-1 transition-opacity hover:opacity-90 cursor-pointer shadow-xs max-w-[110px] md:max-w-none"
               style={{ backgroundColor: conversation.deal.stageColor }}
             >
-              <span>Сделка: {conversation.deal.title}</span>
+              <span className="truncate md:hidden">Сделка</span>
+              <span className="hidden md:inline">Сделка: {conversation.deal.title}</span>
             </button>
           )}
 
@@ -110,9 +128,10 @@ export function ChatMessages({
               type="button"
               onClick={onMarkWorkChat}
               title="Пометить как рабочий чат (не лид) и добавить номер в стоп-лист"
-              className="px-2.5 py-1 text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+              aria-label="Рабочий чат"
+              className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:px-2.5 md:py-1 text-amber-800 hover:text-amber-950 bg-amber-50 hover:bg-amber-100 border border-amber-200 rounded-xl md:rounded-lg text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
             >
-              <ShieldBan className="w-3.5 h-3.5" />
+              <ShieldBan className="w-4 h-4 md:w-3.5 md:h-3.5" />
               <span className="hidden md:inline">Рабочий чат (не лид)</span>
             </button>
           )}

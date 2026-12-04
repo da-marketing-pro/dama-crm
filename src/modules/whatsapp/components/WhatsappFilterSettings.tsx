@@ -792,7 +792,54 @@ export function WhatsappFilterSettings({
                   : "По вашему запросу совпадений не найдено."}
               </div>
             ) : (
-              <table className="w-full text-left border-collapse text-xs">
+              <>
+                {/* Mobile Stop-list Cards (< 768px) */}
+                <div className="md:hidden divide-y divide-slate-100">
+                  {visibleIgnored.map((item) => {
+                    const badge = SOURCE_BADGES[item.source] || SOURCE_BADGES.MANUAL;
+                    return (
+                      <div
+                        key={item.id}
+                        className="p-3 flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="font-semibold text-xs text-slate-800 truncate">
+                            {item.displayName || item.rawPhone}
+                          </div>
+                          {item.displayName && (
+                            <div className="text-[11px] font-mono text-slate-500">
+                              {item.rawPhone}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`inline-flex px-2 py-0.5 rounded-md border text-[10px] font-semibold ${badge.cls}`}
+                            >
+                              {item.labelName ? `Ярлык: ${item.labelName}` : badge.label}
+                            </span>
+                            {item.reason && (
+                              <span className="text-[10px] text-slate-500 truncate">
+                                {item.reason}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveIgnored(item.id)}
+                          disabled={removingId === item.id}
+                          aria-label={`Удалить ${item.rawPhone} из стоп-листа`}
+                          className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-400 active:text-rose-600 rounded-xl active:bg-rose-50 transition-colors cursor-pointer disabled:opacity-40 shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Stop-list Table (>= 768px — unchanged) */}
+                <table className="hidden md:table w-full text-left border-collapse text-xs">
                 <thead className="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200 sticky top-0">
                   <tr>
                     <th scope="col" className="px-3 py-2">Контакт / Номер</th>
@@ -840,6 +887,7 @@ export function WhatsappFilterSettings({
                   })}
                 </tbody>
               </table>
+              </>
             )}
           </div>
         </div>

@@ -1259,8 +1259,11 @@ export function WhatsappSettingsView({
 
       {/* Real Evolution API QR Code Modal */}
       {showQrModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl space-y-5 animate-in zoom-in-95 duration-150">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-end md:items-center justify-center p-0 md:p-4">
+          <div className="bg-white rounded-t-3xl md:rounded-2xl max-w-sm w-full max-h-[92dvh] overflow-y-auto p-5 sm:p-6 tg-safe-bottom md:pb-6 shadow-2xl space-y-5 animate-in slide-in-from-bottom-4 md:zoom-in-95 duration-200">
+            <div className="md:hidden -mt-2 flex justify-center">
+              <div className="w-10 h-1 rounded-full bg-slate-300" />
+            </div>
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div className="flex items-center gap-2">
                 <QrCode className="w-5 h-5 text-emerald-600" />
@@ -1269,7 +1272,8 @@ export function WhatsappSettingsView({
               <button
                 type="button"
                 onClick={() => setShowQrModal(false)}
-                className="text-slate-400 hover:text-slate-600 text-sm font-bold cursor-pointer"
+                aria-label="Закрыть"
+                className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 flex items-center justify-center text-slate-400 hover:text-slate-600 text-sm font-bold cursor-pointer rounded-xl"
               >
                 ✕
               </button>

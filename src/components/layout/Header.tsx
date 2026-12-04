@@ -28,13 +28,13 @@ export function Header({ title = "DAMA CRM", subtitle, currencyRates }: HeaderPr
   } = useTaskAlerts();
 
   return (
-    <header className="h-16 bg-white border-b border-slate-200 sticky top-0 z-20 flex items-center justify-between px-4 sm:px-6 shadow-sm">
-      <div className="flex items-center gap-3 sm:gap-4 min-w-0">
-        {/* Mobile Hamburger Menu Toggle */}
+    <header className="min-h-16 md:h-16 bg-white border-b border-slate-200 sticky top-0 z-20 flex items-center justify-between px-3 sm:px-6 pt-[env(safe-area-inset-top,0px)] md:pt-0 shadow-sm">
+      <div className="flex items-center gap-2 sm:gap-4 min-w-0 py-1.5 md:py-0">
+        {/* Mobile Hamburger Menu Toggle (44x44px touch target) */}
         <button
           type="button"
           onClick={toggleMobileMenu}
-          className="md:hidden p-2 -ml-1 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer shrink-0"
+          className="md:hidden min-w-[44px] min-h-[44px] -ml-1.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 active:bg-slate-200/70 transition-colors cursor-pointer shrink-0 flex items-center justify-center"
           aria-label="Открыть меню"
         >
           <Menu className="w-5 h-5" />
@@ -49,7 +49,7 @@ export function Header({ title = "DAMA CRM", subtitle, currencyRates }: HeaderPr
         {upcoming30MinTask && upcoming30MinLabel && (
           <Link
             href="/tasks"
-            className="flex items-center gap-2 px-3 py-1.5 rounded-full bg-amber-50 hover:bg-amber-100/90 border border-amber-300 text-amber-900 shadow-xs transition-all cursor-pointer animate-in fade-in group shrink-0"
+            className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 min-h-[36px] py-1.5 rounded-full bg-amber-50 hover:bg-amber-100/90 border border-amber-300 text-amber-900 shadow-xs transition-all cursor-pointer animate-in fade-in group shrink-0"
             title="Нажмите, чтобы открыть запланированную задачу"
           >
             <span className="relative flex h-2 w-2 shrink-0">
@@ -57,7 +57,7 @@ export function Header({ title = "DAMA CRM", subtitle, currencyRates }: HeaderPr
               <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500"></span>
             </span>
             <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-            <span className="text-xs font-bold truncate max-w-[200px] sm:max-w-xs md:max-w-md">
+            <span className="text-xs font-bold truncate max-w-[115px] sm:max-w-xs md:max-w-md">
               {upcoming30MinLabel}
             </span>
             <span className="text-[10px] text-amber-600 font-bold group-hover:translate-x-0.5 transition-transform">
@@ -67,7 +67,7 @@ export function Header({ title = "DAMA CRM", subtitle, currencyRates }: HeaderPr
         )}
       </div>
 
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0 py-1.5 md:py-0">
         {/* Enable Browser Push prompt if not yet granted */}
         {pushPermission === "default" && (
           <button
@@ -106,16 +106,16 @@ export function Header({ title = "DAMA CRM", subtitle, currencyRates }: HeaderPr
         )}
 
         {/* User Role Pill */}
-        <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50">
+        <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50">
           {isAdmin ? (
-            <Shield className="w-4 h-4 text-amber-500" />
+            <Shield className="w-4 h-4 text-amber-500 shrink-0" />
           ) : (
-            <UserCheck className="w-4 h-4 text-emerald-600" />
+            <UserCheck className="w-4 h-4 text-emerald-600 shrink-0" />
           )}
-          <div className="text-xs">
+          <div className="text-xs truncate max-w-[90px] sm:max-w-none">
             <span className="font-semibold text-slate-800">{session?.user?.name || "Пользователь"}</span>
-            <span className="text-slate-400 mx-1">•</span>
-            <span className="text-slate-500 font-medium">
+            <span className="hidden sm:inline text-slate-400 mx-1">•</span>
+            <span className="hidden sm:inline text-slate-500 font-medium">
               {isAdmin ? "Администратор" : "Менеджер"}
             </span>
           </div>

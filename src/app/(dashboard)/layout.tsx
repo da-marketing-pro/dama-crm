@@ -29,7 +29,7 @@ export default async function DashboardLayout({
           <Sidebar />
 
           {/* Main Content Area (ml-0 on mobile, ml-64 on desktop) */}
-          <div className="flex-1 ml-0 md:ml-64 flex flex-col min-h-screen min-w-0 max-w-full md:max-w-[calc(100vw-16rem)] overflow-x-hidden pb-16 md:pb-0">
+          <div className="flex-1 ml-0 md:ml-64 flex flex-col min-h-screen min-w-0 max-w-full md:max-w-[calc(100vw-16rem)] overflow-x-hidden pb-[calc(4.75rem+env(safe-area-inset-bottom,0px))] md:pb-0">
             <Header
               currencyRates={
                 currencySetting

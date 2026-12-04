@@ -62,7 +62,7 @@ export function ChatClientCard({
   };
 
   return (
-    <div className="w-72 lg:w-80 border-l border-slate-200 bg-white flex flex-col h-full shrink-0 overflow-y-auto">
+    <div className="hidden lg:flex w-72 lg:w-80 border-l border-slate-200 bg-white flex-col h-full shrink-0 overflow-y-auto">
       {/* Header */}
       <div className="p-4 border-b border-slate-100 flex items-center justify-between">
         <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">

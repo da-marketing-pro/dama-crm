@@ -6,6 +6,7 @@ import { SecurityRecoveryCard } from "@/modules/settings/components/SecurityReco
 import { CurrencyManager } from "@/modules/settings/components/CurrencyManager";
 import { PipelinePreview } from "@/modules/settings/components/PipelinePreview";
 import { TelegramManager } from "@/modules/settings/components/TelegramManager";
+import { PushNotificationsManager } from "@/modules/settings/components/PushNotificationsManager";
 import { Users, DollarSign, GitBranch, Settings as SettingsIcon, MessageCircle, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
@@ -14,7 +15,7 @@ export default async function SettingsPage() {
   const user = session?.user;
   const isAdmin = user?.role === "ADMIN";
 
-  const [employees, currencySetting, pipelines, smtpSetting] = await Promise.all([
+  const [employees, currencySetting, pipelines, smtpSetting, userPushCount] = await Promise.all([
     prisma.user.findMany({
       orderBy: { createdAt: "asc" },
       select: {
@@ -43,6 +44,9 @@ export default async function SettingsPage() {
       },
     }),
     isAdmin ? prisma.smtpSetting.findFirst() : Promise.resolve(null),
+    user?.id
+      ? prisma.pushSubscription.count({ where: { userId: user.id } })
+      : Promise.resolve(0),
   ]);
 
   const currentAdmin = isAdmin ? employees.find((e) => e.id === user?.id) : undefined;
@@ -90,6 +94,14 @@ export default async function SettingsPage() {
           </span>
         </div>
       </div>
+
+      {/* 0. Mobile Push Notifications (available to all users) */}
+      <section>
+        <PushNotificationsManager
+          initialSubscriptionCount={userPushCount}
+          vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ""}
+        />
+      </section>
 
       {/* 1. Employee Management Section */}
       <section>

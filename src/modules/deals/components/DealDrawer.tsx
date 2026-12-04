@@ -810,13 +810,15 @@ export function DealDrawer({
         className="relative w-full max-w-[1280px] bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans overflow-hidden"
       >
         {/* ================= TOP HEADER (amoCRM Header) ================= */}
-        <div className="min-h-[48px] sm:h-14 px-2.5 sm:px-5 py-1.5 sm:py-0 bg-[#0f1d2b] border-b border-[#1b324d] flex items-center justify-between gap-1.5 shrink-0">
-          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0 flex-1">
-            {/* Back Arrow */}
+        <div className="min-h-[52px] sm:h-14 px-2 sm:px-5 py-1.5 sm:py-0 pt-[max(0.375rem,env(safe-area-inset-top,0px))] md:pt-0 bg-[#0f1d2b] border-b border-[#1b324d] flex items-center justify-between gap-1 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-3 min-w-0 flex-1">
+            {/* Back Arrow (44x44px mobile touch target) */}
             <button
+              type="button"
               onClick={onClose}
               title="Назад к воронке"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer shrink-0"
+              aria-label="Назад к воронке"
+              className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center rounded-xl md:rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer shrink-0"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
@@ -949,7 +951,8 @@ export function DealDrawer({
               <button
                 type="button"
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer"
+                aria-label="Меню сделки"
+                className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center rounded-xl md:rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer"
               >
                 <MoreHorizontal className="w-5 h-5" />
               </button>
@@ -1000,8 +1003,10 @@ export function DealDrawer({
 
             {/* Close Cross */}
             <button
+              type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer"
+              aria-label="Закрыть карточку"
+              className="min-w-[44px] min-h-[44px] md:min-w-0 md:min-h-0 md:p-1.5 flex items-center justify-center rounded-xl md:rounded-lg text-slate-400 hover:text-white hover:bg-[#1b324d] transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>

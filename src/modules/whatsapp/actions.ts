@@ -45,6 +45,7 @@ import {
 } from "@/lib/whatsappTemplates";
 import { detectWhatsappLeadSource } from "@/lib/dealSource";
 import { processCalloLeadWebhook } from "@/lib/calloWebhook";
+import { sendPushToUser } from "@/lib/push";
 
 function isConfiguredEvolutionGateway(
   apiUrl?: string | null,
@@ -773,18 +774,18 @@ export async function processIncomingWhatsappWebhook(payload: {
     });
 
     // 3. Запись в таймлайн
-    if (assignedUserId) {
-      let previewText = payload.textContent || "Вложение";
-      if (msgType === WhatsappMessageType.AUDIO) {
-        previewText = isFromMe ? "Голосовое сообщение (с телефона)" : "Голосовое сообщение (входящее)";
-      }
-      if (msgType === WhatsappMessageType.IMAGE) {
-        previewText = isFromMe ? "Изображение (с телефона)" : "Изображение (входящее)";
-      }
-      if (msgType === WhatsappMessageType.DOCUMENT) {
-        previewText = `Документ: ${payload.fileName || "Файл"}`;
-      }
+    let previewText = payload.textContent || "Вложение";
+    if (msgType === WhatsappMessageType.AUDIO) {
+      previewText = isFromMe ? "Голосовое сообщение (с телефона)" : "Голосовое сообщение (входящее)";
+    }
+    if (msgType === WhatsappMessageType.IMAGE) {
+      previewText = isFromMe ? "Изображение (с телефона)" : "Изображение (входящее)";
+    }
+    if (msgType === WhatsappMessageType.DOCUMENT) {
+      previewText = `Документ: ${payload.fileName || "Файл"}`;
+    }
 
+    if (assignedUserId) {
       await prisma.contactNote.create({
         data: {
           contactId: contact.id,
@@ -794,6 +795,27 @@ export async function processIncomingWhatsappWebhook(payload: {
             : `WhatsApp (Входящее от ${payload.senderName || cleanPhone}): ${previewText}`,
         },
       });
+    }
+
+    // 4. Web Push-уведомление ответственному менеджеру о новом входящем сообщении / новом лиде WhatsApp
+    if (!isFromMe) {
+      const pushRecipientId = contact.assignedToId || assignedUserId;
+      if (pushRecipientId) {
+        const senderLabel = payload.senderName || contact.name || cleanPhone;
+        const shortPreview =
+          previewText.length > 110 ? `${previewText.slice(0, 107)}...` : previewText;
+
+        void sendPushToUser(pushRecipientId, {
+          title: isNewContact
+            ? `Новая заявка из WhatsApp: ${senderLabel}`
+            : `Новое сообщение: ${senderLabel}`,
+          body: shortPreview,
+          url: dealId ? `/deals?dealId=${dealId}` : "/whatsapp",
+          tag: isNewContact ? `wa-lead-${dealId || contact.id}` : `wa-msg-${contact.id}`,
+        }).catch((err) => {
+          console.error("[WhatsApp WebPush Error]:", err);
+        });
+      }
     }
 
     revalidatePath("/whatsapp");
