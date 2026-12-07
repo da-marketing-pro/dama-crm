@@ -7,6 +7,7 @@ import { formatCurrency } from "@/lib/utils";
 import { getDisplayContactName, resolveDealSource } from "@/lib/dealSource";
 import {
   Clock,
+  Calendar,
   CheckCircle2,
   AlertCircle,
   ArrowRightLeft,
@@ -103,6 +104,17 @@ export function DealCard({
   const TaskIcon = taskBadge.icon;
   const dealSource = deal.source ?? resolveDealSource(deal);
   const displayName = getDisplayContactName(deal.contact.name, deal.contact.phone);
+  const createdDateLabel = (() => {
+    const d = new Date(deal.createdAt);
+    if (Number.isNaN(d.getTime())) return "";
+    return new Intl.DateTimeFormat("ru-RU", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(d);
+  })();
   const isTargetSource = Boolean(
     dealSource && /таргет|instagram|инст/i.test(dealSource)
   );
@@ -171,7 +183,7 @@ export function DealCard({
         ))}
       </div>
 
-      {/* 3) Имя+фамилия (если есть) & 4) Номер телефона */}
+      {/* 3) Имя+фамилия (если есть), номер телефона и дата создания */}
       <div className="space-y-1 text-[11px]">
         {displayName && (
           <div className="flex items-center gap-1.5 font-medium text-slate-800 truncate">
@@ -183,6 +195,15 @@ export function DealCard({
           <div className="flex items-center gap-1.5 font-medium text-slate-600 tabular-nums truncate">
             <Phone className="w-3 h-3 text-slate-400 shrink-0" />
             <span className="truncate">{deal.contact.phone}</span>
+          </div>
+        )}
+        {createdDateLabel && (
+          <div
+            className="flex items-center gap-1.5 text-[10px] text-slate-400 tabular-nums"
+            title="Дата создания сделки"
+          >
+            <Calendar className="w-3 h-3 text-slate-400 shrink-0" />
+            <span>Создана: {createdDateLabel}</span>
           </div>
         )}
       </div>

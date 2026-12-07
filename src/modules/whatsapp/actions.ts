@@ -519,6 +519,57 @@ export async function sendWhatsappMessage(data: {
   }
 }
 
+function isContactClassifiedAsClientOrLead(customFields: unknown): boolean {
+  if (!customFields || typeof customFields !== "object" || Array.isArray(customFields)) {
+    return false;
+  }
+  const fields = customFields as Record<string, unknown>;
+  for (const [key, val] of Object.entries(fields)) {
+    if (!/статус|тип.*клиент/i.test(key)) continue;
+    if (typeof val !== "string") continue;
+    const normalized = val.trim().toLowerCase();
+    if (!normalized || normalized === "—" || normalized === "-" || normalized === "не указан") {
+      continue;
+    }
+    if (normalized.includes("лид") || normalized.includes("клиент")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function findWhatsappIncomingPipeline() {
+  const allPipelines = await prisma.pipeline.findMany({
+    orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+    include: { stages: { orderBy: { order: "asc" } } },
+  });
+
+  // Приоритет: воронка «WhatsApp входящие»
+  const waIncoming = allPipelines.find((p) => {
+    const lower = p.name.trim().toLowerCase();
+    return (
+      lower === "whatsapp входящие" ||
+      ((lower.includes("whatsapp") || lower.includes("ватсап")) && lower.includes("входящ"))
+    );
+  });
+
+  const targetPipeline =
+    waIncoming ||
+    allPipelines.find((p) => p.isDefault) ||
+    allPipelines[0] ||
+    null;
+
+  if (!targetPipeline || targetPipeline.stages.length === 0) {
+    return null;
+  }
+
+  const firstOpenStage =
+    targetPipeline.stages.find((s) => s.type === StageType.OPEN) ||
+    targetPipeline.stages[0];
+
+  return { pipeline: targetPipeline, stage: firstOpenStage };
+}
+
 // 4. Логика обработки входящего вебхука WhatsApp (вызывается из API и симулятора)
 export async function processIncomingWhatsappWebhook(payload: {
   phone: string;
@@ -607,6 +658,7 @@ export async function processIncomingWhatsappWebhook(payload: {
 
     let dealId: string | null = null;
     let isNewContact = false;
+    let createdIncomingDeal = false;
 
     // Находим первого пользователя (админа или менеджера) для назначения
     const firstUser = await prisma.user.findFirst({
@@ -667,27 +719,18 @@ export async function processIncomingWhatsappWebhook(payload: {
         },
       });
 
-      // Ищем дефолтную воронку и её первый этап
-      let defaultPipeline = await prisma.pipeline.findFirst({
-        where: { isDefault: true },
-        include: { stages: { orderBy: { order: "asc" } } },
-      });
+      // Направляем новый входящий контакт в воронку «WhatsApp входящие»
+      const incomingTarget = await findWhatsappIncomingPipeline();
 
-      if (!defaultPipeline) {
-        defaultPipeline = await prisma.pipeline.findFirst({
-          include: { stages: { orderBy: { order: "asc" } } },
-        });
-      }
+      if (incomingTarget) {
+        const { pipeline: targetPipeline, stage: firstStage } = incomingTarget;
 
-      if (defaultPipeline && defaultPipeline.stages.length > 0) {
-        const firstStage = defaultPipeline.stages[0];
-
-        // Создаем новую сделку на первом этапе («Неразобранное»)
+        // Создаем новую сделку на первом этапе воронки «WhatsApp входящие»
         const newDeal = await prisma.deal.create({
           data: {
             title: `Лид из WhatsApp: ${contact.name}`,
             contactId: contact.id,
-            pipelineId: defaultPipeline.id,
+            pipelineId: targetPipeline.id,
             stageId: firstStage.id,
             assignedToId: assignedUserId,
             totalBudget: 0,
@@ -698,6 +741,7 @@ export async function processIncomingWhatsappWebhook(payload: {
           },
         });
         dealId = newDeal.id;
+        createdIncomingDeal = true;
 
         // Фиксируем запись в таймлайне
         if (assignedUserId) {
@@ -706,16 +750,61 @@ export async function processIncomingWhatsappWebhook(payload: {
             data: {
               contactId: contact.id,
               authorId: assignedUserId,
-              content: `Автоматически создан новый контакт и сделка «${newDeal.title}» в этапе «${firstStage.name}» из входящего сообщения WhatsApp.${sourceTag}`,
+              content: `Автоматически создан новый контакт и сделка «${newDeal.title}» в воронке «${targetPipeline.name}» (этап «${firstStage.name}») из входящего сообщения WhatsApp.${sourceTag}`,
             },
           });
         }
       }
     } else {
-      // Контакт существует: ищем его активную открытую сделку
+      // Контакт уже существует в CRM:
+      // проверяем, определён ли он как Клиент или Лид по статусу в карточке контакта
+      const isClassified = isContactClassifiedAsClientOrLead(contact.customFields);
       const openDeal = contact.deals.find((d) => d.stage.type === StageType.OPEN);
+
       if (openDeal) {
         dealId = openDeal.id;
+      } else if (!payload.fromMe && !isClassified) {
+        // Контакт не определён как «Клиент» или «Лид» и не имеет открытой сделки —
+        // направляем входящее обращение в воронку «WhatsApp входящие»
+        const incomingTarget = await findWhatsappIncomingPipeline();
+        if (incomingTarget) {
+          const { pipeline: targetPipeline, stage: firstStage } = incomingTarget;
+          const autoLeadSource = detectWhatsappLeadSource({
+            isFromAd: payload.isFromAd,
+            adSourceApp: payload.adSourceApp,
+            adTitle: payload.adTitle,
+            adBody: payload.adBody,
+            adSourceUrl: payload.adSourceUrl,
+            textContent: payload.textContent,
+          });
+
+          const newDeal = await prisma.deal.create({
+            data: {
+              title: `WhatsApp входящее: ${contact.name}`,
+              contactId: contact.id,
+              pipelineId: targetPipeline.id,
+              stageId: firstStage.id,
+              assignedToId: contact.assignedToId || assignedUserId,
+              totalBudget: 0,
+              currency: "KZT",
+              customFields: {
+                source: autoLeadSource,
+              },
+            },
+          });
+          dealId = newDeal.id;
+          createdIncomingDeal = true;
+
+          if (contact.assignedToId || assignedUserId) {
+            await prisma.contactNote.create({
+              data: {
+                contactId: contact.id,
+                authorId: (contact.assignedToId || assignedUserId)!,
+                content: `Входящее сообщение WhatsApp от контакта без статуса «Клиент»/«Лид»: создана сделка «${newDeal.title}» в воронке «${targetPipeline.name}» (этап «${firstStage.name}»).`,
+              },
+            });
+          }
+        }
       } else if (contact.deals.length > 0) {
         dealId = contact.deals[0].id;
       }
@@ -806,12 +895,16 @@ export async function processIncomingWhatsappWebhook(payload: {
           previewText.length > 110 ? `${previewText.slice(0, 107)}...` : previewText;
 
         void sendPushToUser(pushRecipientId, {
-          title: isNewContact
-            ? `Новая заявка из WhatsApp: ${senderLabel}`
-            : `Новое сообщение: ${senderLabel}`,
+          title:
+            isNewContact || createdIncomingDeal
+              ? `Новая заявка из WhatsApp: ${senderLabel}`
+              : `Новое сообщение: ${senderLabel}`,
           body: shortPreview,
           url: dealId ? `/deals?dealId=${dealId}` : "/whatsapp",
-          tag: isNewContact ? `wa-lead-${dealId || contact.id}` : `wa-msg-${contact.id}`,
+          tag:
+            isNewContact || createdIncomingDeal
+              ? `wa-lead-${dealId || contact.id}`
+              : `wa-msg-${contact.id}`,
         }).catch((err) => {
           console.error("[WhatsApp WebPush Error]:", err);
         });
