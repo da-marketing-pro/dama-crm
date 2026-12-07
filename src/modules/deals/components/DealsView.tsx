@@ -8,12 +8,14 @@ import { PipelineSettingsModal } from "./PipelineSettingsModal";
 import { DealDrawer } from "./DealDrawer";
 import { createPipeline } from "../actions";
 import { formatCurrency } from "@/lib/utils";
+import { StageType } from "@prisma/client";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   KanbanSquare,
   Plus,
   Settings,
   ChevronDown,
+  Check,
   Sparkles,
   TrendingUp,
   CreditCard,
@@ -122,10 +124,17 @@ export function DealsView({
   const [createDealDefaultStageId, setCreateDealDefaultStageId] = useState<string | undefined>(undefined);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
-  // Search state
+  // Search & pipeline dropdown state
   const [searchQuery, setSearchQuery] = useState("");
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchContainerRef = useRef<HTMLDivElement>(null);
+  const [isPipelineMenuOpen, setIsPipelineMenuOpen] = useState(false);
+  const pipelineMenuRef = useRef<HTMLDivElement>(null);
+
+  const getOpenDealsCount = (pipeline: PipelineWithStages) =>
+    pipeline.stages
+      .filter((s) => s.type === StageType.OPEN)
+      .reduce((sum, s) => sum + s.deals.length, 0);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -135,9 +144,24 @@ export function DealsView({
       ) {
         setIsSearchOpen(false);
       }
+      if (
+        pipelineMenuRef.current &&
+        !pipelineMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsPipelineMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setIsPipelineMenuOpen(false);
+      }
     }
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
   }, []);
 
   // All deals across all pipelines for global quick search popup
@@ -246,19 +270,77 @@ export function DealsView({
               <div className="text-[11px] uppercase tracking-wider font-bold text-slate-400">
                 Воронка продаж
               </div>
-              <div className="relative">
-                <select
-                  value={activePipelineId}
-                  onChange={(e) => setActivePipelineId(e.target.value)}
-                  className="appearance-none font-extrabold text-lg text-slate-900 bg-transparent pr-7 focus:outline-none cursor-pointer hover:text-blue-600 transition-colors"
+              <div className="relative" ref={pipelineMenuRef}>
+                <button
+                  type="button"
+                  onClick={() => setIsPipelineMenuOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={isPipelineMenuOpen}
+                  className="flex items-center gap-2 font-extrabold text-lg text-slate-900 bg-transparent pr-1 focus:outline-none cursor-pointer hover:text-blue-600 transition-colors min-h-[36px]"
                 >
-                  {pipelines.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown className="w-4 h-4 text-slate-400 absolute right-0 top-1.5 pointer-events-none" />
+                  <span className="truncate max-w-[220px] sm:max-w-[300px]">
+                    {activePipeline?.name || "Выберите воронку"}
+                  </span>
+                  {activePipeline && getOpenDealsCount(activePipeline) > 0 && (
+                    <span
+                      className="inline-flex items-center justify-center bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-black text-rose-600 leading-none shrink-0"
+                      title={`Сделок в работе: ${getOpenDealsCount(activePipeline)}`}
+                    >
+                      {getOpenDealsCount(activePipeline)}
+                    </span>
+                  )}
+                  <ChevronDown
+                    className={`w-4 h-4 text-slate-400 transition-transform duration-150 shrink-0 ${
+                      isPipelineMenuOpen ? "rotate-180 text-blue-600" : ""
+                    }`}
+                  />
+                </button>
+
+                {isPipelineMenuOpen && (
+                  <div
+                    role="listbox"
+                    className="absolute left-0 top-full mt-1.5 z-50 min-w-[260px] max-w-[320px] bg-white border border-slate-200 rounded-2xl shadow-xl py-1.5 animate-in fade-in zoom-in-95 duration-100"
+                  >
+                    {pipelines.map((p) => {
+                      const isSelected = p.id === activePipeline?.id;
+                      const openDealsCount = getOpenDealsCount(p);
+
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          onClick={() => {
+                            setActivePipelineId(p.id);
+                            setIsPipelineMenuOpen(false);
+                          }}
+                          className={`w-full min-h-[44px] md:min-h-[38px] px-3.5 py-2 flex items-center justify-between gap-2.5 text-left text-xs transition-colors cursor-pointer ${
+                            isSelected
+                              ? "bg-blue-50 text-blue-700 font-bold"
+                              : "text-slate-700 hover:bg-slate-50 font-semibold"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                              {isSelected && <Check className="w-3.5 h-3.5 text-blue-600" />}
+                            </span>
+                            <span className="truncate">{p.name}</span>
+                          </div>
+
+                          {openDealsCount > 0 && (
+                            <span
+                              className="inline-flex items-center justify-center bg-rose-500/20 border border-rose-500/40 px-2 py-0.5 rounded-full text-[10px] font-black text-rose-600 leading-none shrink-0"
+                              title={`Сделок в работе: ${openDealsCount}`}
+                            >
+                              {openDealsCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>
