@@ -38,7 +38,7 @@ export function TelegramWebAppInit() {
           ? tg.viewportHeight
           : window.innerHeight;
 
-      const activeHeight = Math.min(vvHeight, tgHeight);
+      const activeHeight = Math.min(vvHeight, tgHeight, window.innerHeight);
       if (activeHeight > baseHeight) {
         baseHeight = activeHeight;
       }

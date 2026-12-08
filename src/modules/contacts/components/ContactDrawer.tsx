@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { ContactDetail, CustomFieldDef } from "../types";
 import { updateContact, deleteContact } from "../actions";
 import { ContactTimeline } from "./ContactTimeline";
@@ -129,6 +130,20 @@ export function ContactDrawer({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !contact) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isOpen, contact]);
 
   const initialSnapshotRef = useRef<string>("");
 
@@ -233,7 +248,7 @@ export function ContactDrawer({
     return currentSnapshot !== initialSnapshotRef.current;
   }, [contact, name, phone, email, company, assignedToId, contactCustomFields, contactTags]);
 
-  if (!isOpen || !contact) return null;
+  if (!isOpen || !contact || !mounted) return null;
 
   // Save full contact edits
   const handleSave = async () => {
@@ -392,10 +407,13 @@ export function ContactDrawer({
   const activeDeal = contact.deals.find((d) => d.stage.type === StageType.OPEN);
   const totalFeedEvents = contact.notes.length + contact.tasks.length + contact.payments.length;
 
-  return (
+  return createPortal(
     <div
-      style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
-      className="fixed inset-0 z-50 overflow-hidden flex items-stretch justify-end"
+      style={{
+        height: "var(--app-height, 100dvh)",
+        maxHeight: "var(--app-height, 100dvh)",
+      }}
+      className="fixed inset-0 !m-0 z-50 w-full max-w-[100vw] overflow-hidden flex items-stretch justify-end"
     >
       {/* Backdrop */}
       <div
@@ -403,10 +421,9 @@ export function ContactDrawer({
         className="fixed inset-0 bg-[#070e17]/80 backdrop-blur-xs transition-opacity duration-300"
       />
 
-      {/* amoCRM Dark Main Drawer — identical max-w-[1280px] scale as DealDrawer */}
+      {/* amoCRM Dark Main Drawer — identical max-w-[min(1280px,100vw)] scale as DealDrawer */}
       <div
-        style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
-        className="relative w-full max-w-[1280px] bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans overflow-hidden"
+        className="relative w-full max-w-[min(1280px,100vw)] h-full max-h-full bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans overflow-hidden"
       >
         {/* ================= TOP HEADER (amoCRM Header) ================= */}
         <div className="min-h-[52px] sm:h-14 px-2 sm:px-5 py-1.5 sm:py-0 pt-[max(0.375rem,env(safe-area-inset-top,0px))] md:pt-0 bg-[#0f1d2b] border-b border-[#1b324d] flex items-center justify-between gap-1 shrink-0">
@@ -1132,6 +1149,7 @@ export function ContactDrawer({
           router.refresh();
         }}
       />
-    </div>
+    </div>,
+    document.body
   );
 }

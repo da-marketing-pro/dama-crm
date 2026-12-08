@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
   DealItem,
@@ -104,6 +105,17 @@ export function DealDrawer({
   onDealUpdated,
 }: DealDrawerProps) {
   if (!isOpen || !deal) return null;
+
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, []);
 
   // Active Tab on left side: Основное | Статистика | Файлы | Настроить
   const [leftTab, setLeftTab] = useState<"general" | "stats" | "files" | "settings">("general");
@@ -793,10 +805,15 @@ export function DealDrawer({
     return customContactDefs.filter((f) => !stdSet.has(f.name.toLowerCase()));
   }, [customContactDefs, standardContactFields]);
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div
-      style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
-      className="fixed inset-0 z-50 overflow-hidden flex items-stretch justify-end"
+      style={{
+        height: "var(--app-height, 100dvh)",
+        maxHeight: "var(--app-height, 100dvh)",
+      }}
+      className="fixed inset-0 !m-0 z-50 w-full max-w-[100vw] overflow-hidden flex items-stretch justify-end"
     >
       {/* Backdrop */}
       <div
@@ -806,8 +823,7 @@ export function DealDrawer({
 
       {/* amoCRM Dark Main Drawer */}
       <div
-        style={{ height: "var(--app-height, 100dvh)", maxHeight: "var(--app-height, 100dvh)" }}
-        className="relative w-full max-w-[1280px] bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans overflow-hidden"
+        className="relative w-full max-w-[min(1280px,100vw)] h-full max-h-full bg-[#0f1d2b] text-slate-200 shadow-2xl flex flex-col border-l border-[#1b324d] animate-in slide-in-from-right duration-300 z-10 font-sans overflow-hidden"
       >
         {/* ================= TOP HEADER (amoCRM Header) ================= */}
         <div className="min-h-[52px] sm:h-14 px-2 sm:px-5 py-1.5 sm:py-0 pt-[max(0.375rem,env(safe-area-inset-top,0px))] md:pt-0 bg-[#0f1d2b] border-b border-[#1b324d] flex items-center justify-between gap-1 shrink-0">
@@ -2907,6 +2923,7 @@ export function DealDrawer({
           users={users}
         />
       )}
-    </div>
+    </div>,
+    document.body
   );
 }
