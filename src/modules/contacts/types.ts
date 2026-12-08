@@ -6,6 +6,7 @@ export interface CustomFieldDef {
   fieldType: FieldType;
   options: any; // string[] or stringified JSON
   isRequired: boolean;
+  order?: number;
   createdAt: Date | string;
 }
 
@@ -79,6 +80,7 @@ export interface ContactDetail {
   phone: string;
   email: string | null;
   company: string | null;
+  tags: string[];
   assignedToId: string | null;
   customFields: Record<string, any> | null;
   createdAt: Date | string;

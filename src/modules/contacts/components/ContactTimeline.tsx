@@ -1,246 +1,348 @@
 "use client";
 
-import { useState } from "react";
-import { ContactDealItem, ContactNoteItem, ContactPaymentItem, ContactTaskItem } from "../types";
+import { useState, useMemo, useRef, useEffect } from "react";
+import { ContactNoteItem, ContactPaymentItem, ContactTaskItem } from "../types";
 import { addContactNote } from "../actions";
-import { formatDate, formatCurrency } from "@/lib/utils";
+import { formatCurrency } from "@/lib/utils";
 import {
   MessageSquare,
-  Send,
   CreditCard,
-  Briefcase,
   CheckSquare,
+  Send,
   Clock,
-  User,
-  Shield,
-  FileText,
+  CheckCircle2,
+  Circle,
+  MessageCircle,
+  Settings,
 } from "lucide-react";
 
 interface ContactTimelineProps {
   contactId: string;
   notes: ContactNoteItem[];
-  deals: ContactDealItem[];
   payments: ContactPaymentItem[];
   tasks: ContactTaskItem[];
-  canAddNote: boolean;
+  feedSearch?: string;
   onNoteAdded?: () => void;
+  onOpenWhatsApp?: () => void;
 }
 
-type TimelineEvent =
-  | { type: "NOTE"; date: Date; data: ContactNoteItem }
-  | { type: "DEAL"; date: Date; data: ContactDealItem }
-  | { type: "PAYMENT"; date: Date; data: ContactPaymentItem }
-  | { type: "TASK"; date: Date; data: ContactTaskItem };
+type TimelineEvent = {
+  id: string;
+  date: Date;
+  type: "note" | "audit" | "payment" | "task";
+  authorName?: string;
+  content: string;
+  meta?: any;
+};
 
 export function ContactTimeline({
   contactId,
   notes,
-  deals,
   payments,
   tasks,
-  canAddNote,
+  feedSearch = "",
   onNoteAdded,
+  onOpenWhatsApp,
 }: ContactTimelineProps) {
-  const [content, setContent] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [localNotes, setLocalNotes] = useState<ContactNoteItem[]>(notes);
+  const [newNote, setNewNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setLocalNotes(notes);
+  }, [notes]);
+
+  // Combine & sort ascending (chronological: oldest at top, newest at bottom — identical to DealDrawer)
+  const events = useMemo(() => {
+    const items: TimelineEvent[] = [];
+
+    localNotes.forEach((n) => {
+      const isAudit =
+        n.content.includes("установлено значение") ||
+        n.content.includes("изменено") ||
+        n.content.includes("изменен") ||
+        n.content.includes("перемещена") ||
+        n.content.includes("Теги контакта:") ||
+        n.content.includes("Для контакта поле");
+      items.push({
+        id: `note-${n.id}`,
+        date: new Date(n.createdAt),
+        type: isAudit ? "audit" : "note",
+        authorName: n.author?.name || "Менеджер",
+        content: n.content,
+      });
+    });
+
+    tasks.forEach((t) => {
+      items.push({
+        id: `task-${t.id}`,
+        date: new Date(t.dueDate),
+        type: "task",
+        authorName: t.assignedTo?.name || "Ответственный",
+        content: t.title,
+        meta: t,
+      });
+    });
+
+    payments.forEach((p) => {
+      items.push({
+        id: `payment-${p.id}`,
+        date: new Date(p.paymentDate),
+        type: "payment",
+        authorName: "Бухгалтерия / CRM",
+        content: `Оплата: ${formatCurrency(p.amount, p.currency)}${p.comment ? ` (${p.comment})` : ""}`,
+        meta: p,
+      });
+    });
+
+    // Sort ascending: oldest at top -> newest at bottom (matches DealDrawer)
+    items.sort((a, b) => a.date.getTime() - b.date.getTime());
+
+    if (feedSearch.trim()) {
+      const q = feedSearch.toLowerCase();
+      return items.filter(
+        (it) =>
+          it.content.toLowerCase().includes(q) ||
+          it.authorName?.toLowerCase().includes(q)
+      );
+    }
+
+    return items;
+  }, [localNotes, payments, tasks, feedSearch]);
+
+  const scrollToBottom = (smooth = false) => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: smooth ? "smooth" : "auto",
+      });
+    }
+  };
+
+  // Auto-scroll to bottom so the latest events are in view (identical to DealDrawer)
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      scrollToBottom(false);
+    }, 60);
+    return () => clearTimeout(timer);
+  }, [events.length, contactId]);
 
   const handleAddNote = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!content.trim()) return;
+    if (!newNote.trim()) return;
 
-    setLoading(true);
     setError(null);
+    setSubmitting(true);
 
-    const res = await addContactNote(contactId, content.trim());
-    setLoading(false);
+    const res = await addContactNote(contactId, newNote.trim());
+    setSubmitting(false);
 
     if (!res.success) {
-      setError(res.error || "Ошибка сохранения");
+      setError(res.error || "Ошибка сохранения заметки");
     } else {
-      setContent("");
+      if (res.note) {
+        setLocalNotes((prev) => [...prev, res.note as ContactNoteItem]);
+      }
+      setNewNote("");
+      setTimeout(() => scrollToBottom(true), 80);
       if (onNoteAdded) onNoteAdded();
     }
   };
 
-  // Build unified timeline
-  const events: TimelineEvent[] = [
-    ...notes.map((n) => ({ type: "NOTE" as const, date: new Date(n.createdAt), data: n })),
-    ...deals.map((d) => ({ type: "DEAL" as const, date: new Date(d.createdAt), data: d })),
-    ...payments.map((p) => ({ type: "PAYMENT" as const, date: new Date(p.paymentDate), data: p })),
-    ...tasks.map((t) => ({ type: "TASK" as const, date: new Date(t.dueDate), data: t })),
-  ];
-
-  events.sort((a, b) => b.date.getTime() - a.date.getTime());
+  const formatEventDate = (date: Date) => {
+    return date.toLocaleString("ru-RU", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
 
   return (
-    <div className="space-y-4 pt-2">
-      <div className="flex items-center gap-2">
-        <MessageSquare className="w-4 h-4 text-blue-600" />
-        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
-          Единая лента событий (Таймлайн)
-        </h4>
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden bg-[#0b1622]">
+      {/* Scrollable Timeline Feed */}
+      <div
+        ref={scrollRef}
+        className="flex-1 overflow-y-auto px-3 sm:px-5 py-4 space-y-3"
+      >
+        <div className="flex justify-center">
+          <span className="px-3 py-1 rounded-full bg-[#132537] border border-[#1f3954] text-[11px] font-medium text-slate-400">
+            Начало истории контакта
+          </span>
+        </div>
+
+        {events.length === 0 ? (
+          <div className="text-center py-12 text-slate-500 text-xs">
+            {feedSearch.trim()
+              ? "По вашему запросу событий не найдено"
+              : "История взаимодействий пока пуста. Добавьте первое примечание ниже."}
+          </div>
+        ) : (
+          events.map((ev) => {
+            if (ev.type === "payment") {
+              const p = ev.meta as ContactPaymentItem;
+              return (
+                <div
+                  key={ev.id}
+                  className="rounded-xl bg-emerald-950/35 border border-emerald-800/60 px-3.5 py-2.5 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>{ev.authorName}</span>
+                    </span>
+                    <span className="text-slate-400 font-mono text-[10px]">
+                      {formatEventDate(ev.date)}
+                    </span>
+                  </div>
+                  <div className="text-emerald-100 font-medium">{ev.content}</div>
+                  {p?.deal && (
+                    <div className="text-[11px] text-emerald-400/80">
+                      Сделка: {p.deal.title}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            if (ev.type === "task") {
+              const t = ev.meta as ContactTaskItem;
+              return (
+                <div
+                  key={ev.id}
+                  className={`rounded-xl px-3.5 py-2.5 text-xs space-y-1 border ${
+                    t.isCompleted
+                      ? "bg-[#112131] border-[#1c334a] opacity-80"
+                      : "bg-amber-950/25 border-amber-800/50"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-amber-300 flex items-center gap-1.5">
+                      {t.isCompleted ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Circle className="w-3.5 h-3.5 text-amber-400" />
+                      )}
+                      <span>
+                        Задача · {ev.authorName}
+                      </span>
+                    </span>
+                    <span className="text-slate-400 font-mono text-[10px] flex items-center gap-1">
+                      <Clock className="w-3 h-3" />
+                      {formatEventDate(ev.date)}
+                    </span>
+                  </div>
+                  <div
+                    className={`font-medium ${
+                      t.isCompleted ? "line-through text-slate-400" : "text-slate-100"
+                    }`}
+                  >
+                    {ev.content}
+                  </div>
+                  {t.resultComment && (
+                    <div className="text-[11px] text-emerald-300 bg-emerald-950/40 border border-emerald-800/50 rounded-lg px-2.5 py-1 mt-1">
+                      Итог: {t.resultComment}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            if (ev.type === "audit") {
+              return (
+                <div
+                  key={ev.id}
+                  className="rounded-xl bg-[#112030] border border-[#1d344c] px-3.5 py-2.5 text-xs space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-semibold text-blue-300 flex items-center gap-1.5">
+                      <Settings className="w-3.5 h-3.5 text-blue-400" />
+                      <span>{ev.authorName}</span>
+                    </span>
+                    <span className="text-slate-500 font-mono text-[10px]">
+                      {formatEventDate(ev.date)}
+                    </span>
+                  </div>
+                  <p className="text-slate-300 leading-relaxed whitespace-pre-wrap break-words">
+                    {ev.content}
+                  </p>
+                </div>
+              );
+            }
+
+            // Regular note
+            return (
+              <div
+                key={ev.id}
+                className="rounded-xl bg-[#132537] border border-[#1f3954] px-3.5 py-2.5 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="font-semibold text-blue-300 flex items-center gap-1.5">
+                    <MessageSquare className="w-3.5 h-3.5 text-blue-400" />
+                    <span>{ev.authorName}</span>
+                  </span>
+                  <span className="text-slate-400 font-mono text-[10px]">
+                    {formatEventDate(ev.date)}
+                  </span>
+                </div>
+                <p className="text-slate-200 leading-relaxed whitespace-pre-wrap break-words">
+                  {ev.content}
+                </p>
+              </div>
+            );
+          })
+        )}
       </div>
 
-      {/* Note input form */}
-      {canAddNote && (
+      {/* Bottom Docked Note Composer (matches DealDrawer) */}
+      <div className="bg-[#0f1d2b] border-t border-[#1b324d] px-3 sm:px-4 pt-2.5 pb-3 tg-safe-bottom shrink-0">
+        <div className="flex items-center justify-between mb-2">
+          <div className="flex items-center gap-3 text-xs font-semibold">
+            <span className="text-white border-b-2 border-[#2e70e9] pb-1">
+              Примечание
+            </span>
+          </div>
+          {onOpenWhatsApp && (
+            <button
+              type="button"
+              onClick={onOpenWhatsApp}
+              className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              <span>В чат WhatsApp</span>
+            </button>
+          )}
+        </div>
+
         <form onSubmit={handleAddNote} className="space-y-2">
-          <div className="relative">
+          <div className="flex items-end gap-2">
             <textarea
               rows={2}
-              value={content}
-              onChange={(e) => setContent(e.target.value)}
-              placeholder="Написать примечание или результат звонка..."
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-sm resize-none"
+              value={newNote}
+              onChange={(e) => setNewNote(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                  e.preventDefault();
+                  handleAddNote(e);
+                }
+              }}
+              placeholder="Примечание: введите текст..."
+              className="flex-1 bg-[#162838] border border-[#223c56] text-slate-100 placeholder-slate-500 text-base md:text-xs rounded-lg p-2.5 focus:border-[#2e70e9] focus:outline-none resize-none"
             />
             <button
               type="submit"
-              disabled={loading || !content.trim()}
-              className="absolute right-2.5 bottom-3.5 p-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-all disabled:opacity-40 cursor-pointer"
-              title="Отправить примечание"
+              disabled={submitting || !newNote.trim()}
+              className="min-h-[44px] md:min-h-[38px] px-3.5 py-2 bg-[#2e70e9] hover:bg-[#255ec4] text-white text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors disabled:opacity-40 cursor-pointer shrink-0"
             >
               <Send className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">{submitting ? "..." : "Добавить"}</span>
             </button>
           </div>
-          {error && <p className="text-[11px] text-rose-500">{error}</p>}
+          {error && <p className="text-xs text-rose-400">{error}</p>}
         </form>
-      )}
-
-      {/* Events timeline */}
-      <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-        {events.length === 0 ? (
-          <div className="py-6 text-center text-xs text-slate-400">
-            В ленте пока нет записей и событий
-          </div>
-        ) : (
-          events.map((event, index) => {
-            if (event.type === "NOTE") {
-              const note = event.data;
-              return (
-                <div key={`note-${note.id}`} className="relative group">
-                  <div className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-blue-100 text-blue-700 border-2 border-white flex items-center justify-center shrink-0 shadow-sm">
-                    <FileText className="w-2.5 h-2.5" />
-                  </div>
-                  <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs space-y-1">
-                    <div className="flex items-center justify-between text-[11px] text-slate-500">
-                      <div className="flex items-center gap-1 font-semibold text-slate-700">
-                        <User className="w-3 h-3 text-slate-400" />
-                        <span>{note.author.name}</span>
-                        {note.author.role === "ADMIN" && (
-                          <span className="text-[9px] bg-amber-100 text-amber-800 px-1 rounded">
-                            Админ
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[10px] text-slate-400">
-                        {formatDate(note.createdAt)}
-                      </span>
-                    </div>
-                    <p className="text-slate-800 whitespace-pre-wrap">{note.content}</p>
-                  </div>
-                </div>
-              );
-            }
-
-            if (event.type === "PAYMENT") {
-              const payment = event.data;
-              return (
-                <div key={`payment-${payment.id}`} className="relative group">
-                  <div className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-emerald-100 text-emerald-700 border-2 border-white flex items-center justify-center shrink-0 shadow-sm">
-                    <CreditCard className="w-2.5 h-2.5" />
-                  </div>
-                  <div className="p-3 rounded-xl bg-emerald-50/50 border border-emerald-200/80 text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-emerald-800 flex items-center gap-1">
-                        Оплата получена
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        {formatDate(payment.paymentDate)}
-                      </span>
-                    </div>
-                    <div className="text-sm font-black text-emerald-600">
-                      +{formatCurrency(payment.amount, payment.currency)}
-                      {payment.currency !== "KZT" && (
-                        <span className="text-xs text-slate-500 font-normal ml-1.5">
-                          (≈ {formatCurrency(payment.amountInBaseCurrency, "KZT")})
-                        </span>
-                      )}
-                    </div>
-                    {payment.comment && (
-                      <p className="text-[11px] text-slate-600 italic">{payment.comment}</p>
-                    )}
-                  </div>
-                </div>
-              );
-            }
-
-            if (event.type === "DEAL") {
-              const deal = event.data;
-              return (
-                <div key={`deal-${deal.id}`} className="relative group">
-                  <div className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-indigo-100 text-indigo-700 border-2 border-white flex items-center justify-center shrink-0 shadow-sm">
-                    <Briefcase className="w-2.5 h-2.5" />
-                  </div>
-                  <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-slate-800">
-                        Сделка: {deal.title}
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        {formatDate(deal.createdAt)}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      Воронка: <strong>{deal.pipeline.name}</strong> • Этап:{" "}
-                      <span
-                        className="font-semibold"
-                        style={{ color: deal.stage.color }}
-                      >
-                        {deal.stage.name}
-                      </span>
-                    </div>
-                    <div className="text-xs font-bold text-blue-600 pt-0.5">
-                      Бюджет: {formatCurrency(deal.totalBudget, deal.currency)}
-                    </div>
-                  </div>
-                </div>
-              );
-            }
-
-            if (event.type === "TASK") {
-              const task = event.data;
-              return (
-                <div key={`task-${task.id}`} className="relative group">
-                  <div className="absolute -left-6 top-1 w-5 h-5 rounded-full bg-amber-100 text-amber-700 border-2 border-white flex items-center justify-center shrink-0 shadow-sm">
-                    <CheckSquare className="w-2.5 h-2.5" />
-                  </div>
-                  <div className="p-3 rounded-xl bg-white border border-slate-200 text-xs space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-slate-800">
-                        Задача: {task.title}
-                      </span>
-                      <span
-                        className={`text-[9px] px-1.5 py-0.2 rounded font-bold ${
-                          task.isCompleted
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-amber-100 text-amber-800"
-                        }`}
-                      >
-                        {task.isCompleted ? "Выполнено" : "Дедлайн"}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 flex items-center gap-1">
-                      <Clock className="w-3 h-3 text-slate-400" />
-                      <span>Срок: {formatDate(task.dueDate)}</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            }
-
-            return null;
-          })
-        )}
       </div>
     </div>
   );

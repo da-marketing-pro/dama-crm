@@ -128,6 +128,7 @@ export function ContactsView({
       {/* Contacts Table */}
       <ContactsTable
         contacts={contacts}
+        customFieldDefs={customFieldDefs}
         isAdmin={isAdmin}
         onSelectContact={(c) => setSelectedContact(c)}
         onContactDeleted={handleContactDeleted}
@@ -145,6 +146,7 @@ export function ContactsView({
 
       {/* Contact Drawer (Sliding Card) */}
       <ContactDrawer
+        key={currentSelected?.id || "closed"}
         contact={currentSelected}
         isOpen={!!currentSelected}
         onClose={() => setSelectedContact(null)}

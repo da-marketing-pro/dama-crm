@@ -67,7 +67,7 @@ export async function createContact(formData: {
   }
 }
 
-// 2. Обновление контакта (основные данные + кастомные поля)
+// 2. Обновление контакта (основные данные + теги + кастомные поля)
 export async function updateContact(
   contactId: string,
   formData: {
@@ -75,6 +75,7 @@ export async function updateContact(
     phone?: string;
     email?: string | null;
     company?: string | null;
+    tags?: string[];
     assignedToId?: string | null;
     customFields?: Record<string, any>;
   }
@@ -98,27 +99,106 @@ export async function updateContact(
       };
     }
 
+    const oldCustomFields = (contact.customFields as Record<string, any>) || {};
+    const oldTags =
+      Array.isArray(contact.tags) && contact.tags.length > 0
+        ? contact.tags
+        : Array.isArray(oldCustomFields.tags)
+          ? oldCustomFields.tags.filter((t: unknown): t is string => typeof t === "string")
+          : [];
+
+    const auditChanges: string[] = [];
     const updateData: any = {};
-    if (formData.name !== undefined) updateData.name = formData.name.trim();
-    if (formData.phone !== undefined) updateData.phone = formData.phone.trim();
-    if (formData.email !== undefined) updateData.email = formData.email ? formData.email.trim() : null;
-    if (formData.company !== undefined) updateData.company = formData.company ? formData.company.trim() : null;
-    if (formData.assignedToId !== undefined) {
-      // Только админ может переназначать контакт на другого менеджера
-      if (user.role === Role.ADMIN) {
-        updateData.assignedToId = formData.assignedToId;
+
+    if (formData.name !== undefined) {
+      const nextName = formData.name.trim();
+      if (nextName && nextName !== contact.name) {
+        updateData.name = nextName;
+        auditChanges.push(`Имя контакта изменено на «${nextName}»`);
       }
     }
-    if (formData.customFields !== undefined) {
-      updateData.customFields = formData.customFields;
+    if (formData.phone !== undefined) {
+      const nextPhone = formData.phone.trim();
+      if (nextPhone && nextPhone !== contact.phone) {
+        updateData.phone = nextPhone;
+        auditChanges.push(`Телефон контакта изменен на «${nextPhone}»`);
+      }
+    }
+    if (formData.email !== undefined) {
+      const nextEmail = formData.email ? formData.email.trim() : null;
+      if (nextEmail !== (contact.email || null)) {
+        updateData.email = nextEmail;
+        auditChanges.push(`Email контакта: «${nextEmail || "очищено"}»`);
+      }
+    }
+    if (formData.company !== undefined) {
+      const nextCompany = formData.company ? formData.company.trim() : null;
+      if (nextCompany !== (contact.company || null)) {
+        updateData.company = nextCompany;
+        auditChanges.push(`Компания: «${nextCompany || "очищено"}»`);
+      }
+    }
+    if (formData.assignedToId !== undefined && user.role === Role.ADMIN) {
+      const nextAssigned = formData.assignedToId || null;
+      if (nextAssigned !== (contact.assignedToId || null)) {
+        updateData.assignedToId = nextAssigned;
+        auditChanges.push(`Ответственный за контакт изменен`);
+      }
     }
 
-    await prisma.contact.update({
-      where: { id: contactId },
-      data: updateData,
-    });
+    let mergedCustomFields: Record<string, any> | undefined;
+    if (formData.customFields !== undefined) {
+      mergedCustomFields = { ...oldCustomFields, ...formData.customFields };
+      for (const [k, v] of Object.entries(formData.customFields)) {
+        if (k === "tags") continue;
+        if (String(oldCustomFields[k] ?? "") !== String(v ?? "")) {
+          auditChanges.push(`Для контакта поле «${k}»: «${v || "очищено"}»`);
+        }
+      }
+    }
+
+    if (formData.tags !== undefined) {
+      const cleanedTags = Array.from(
+        new Set(formData.tags.map((t) => t.trim()).filter(Boolean))
+      );
+      updateData.tags = cleanedTags;
+      mergedCustomFields = {
+        ...(mergedCustomFields ?? oldCustomFields),
+        tags: cleanedTags,
+      };
+      if (JSON.stringify(oldTags) !== JSON.stringify(cleanedTags)) {
+        auditChanges.push(
+          cleanedTags.length > 0
+            ? `Теги контакта: «${cleanedTags.join(", ")}»`
+            : `Теги контакта очищены`
+        );
+      }
+    }
+
+    if (mergedCustomFields !== undefined) {
+      updateData.customFields = mergedCustomFields;
+    }
+
+    if (Object.keys(updateData).length > 0) {
+      await prisma.contact.update({
+        where: { id: contactId },
+        data: updateData,
+      });
+    }
+
+    if (auditChanges.length > 0) {
+      await prisma.contactNote.create({
+        data: {
+          contactId,
+          authorId: user.id,
+          content: `${user.name || "Менеджер"}: ${auditChanges.join(". ")}`,
+        },
+      });
+    }
 
     revalidatePath("/contacts");
+    revalidatePath("/deals");
+    revalidatePath("/whatsapp");
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Ошибка обновления контакта";
@@ -143,6 +223,7 @@ export async function deleteContact(contactId: string) {
     });
 
     revalidatePath("/contacts");
+    revalidatePath("/deals");
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Ошибка удаления контакта";
@@ -165,10 +246,20 @@ export async function addContactNote(contactId: string, content: string) {
         authorId: user.id,
         content: content.trim(),
       },
+      include: {
+        author: {
+          select: {
+            id: true,
+            name: true,
+            role: true,
+          },
+        },
+      },
     });
 
     revalidatePath("/contacts");
-    return { success: true, noteId: note.id };
+    revalidatePath("/deals");
+    return { success: true, noteId: note.id, note };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Ошибка добавления примечания";
     return { success: false, error: message };

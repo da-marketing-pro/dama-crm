@@ -111,7 +111,7 @@ export default async function ContactsPage({
     }),
     prisma.customFieldDefinition.findMany({
       where: { entityType: "CONTACT" },
-      orderBy: { createdAt: "asc" },
+      orderBy: [{ order: "asc" }, { createdAt: "asc" }],
     }),
     prisma.pipeline.findMany({
       orderBy: { order: "asc" },
@@ -129,7 +129,7 @@ export default async function ContactsPage({
     }),
   ]);
 
-  // Transform contacts to include totalPaidBaseCurrency
+  // Transform contacts to include totalPaidBaseCurrency & normalized tags
   const contacts: ContactDetail[] = rawContacts.map((c) => {
     // Total sum of all payments across all deals for this contact in base currency (₸)
     const totalPaid = c.payments.reduce(
@@ -137,9 +137,18 @@ export default async function ContactsPage({
       0
     );
 
+    const cf = (c.customFields as Record<string, any>) || {};
+    const normalizedTags =
+      Array.isArray(c.tags) && c.tags.length > 0
+        ? c.tags
+        : Array.isArray(cf.tags)
+          ? cf.tags.filter((t: unknown): t is string => typeof t === "string")
+          : [];
+
     return {
       ...c,
-      customFields: (c.customFields as Record<string, any>) || {},
+      tags: normalizedTags,
+      customFields: cf,
       totalPaidBaseCurrency: totalPaid,
     };
   });
@@ -150,6 +159,7 @@ export default async function ContactsPage({
     fieldType: fd.fieldType,
     options: fd.options,
     isRequired: fd.isRequired,
+    order: fd.order,
     createdAt: fd.createdAt,
   }));
 
