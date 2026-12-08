@@ -40,6 +40,13 @@ import {
 } from "lucide-react";
 import { EditTaskModal, TaskEditableData } from "./EditTaskModal";
 import { CalendarSyncModal } from "./CalendarSyncModal";
+import { DealDrawer } from "@/modules/deals/components/DealDrawer";
+import { getDealDrawerDataAction } from "@/modules/deals/actions";
+import {
+  DealCustomFieldDef,
+  DealItem,
+  PipelineWithStages,
+} from "@/modules/deals/types";
 
 interface TaskItemData {
   id: string;
@@ -241,6 +248,46 @@ export function TasksView({
   // Edit Task & Calendar Sync Modals state
   const [editingTask, setEditingTask] = useState<TaskEditableData | null>(null);
   const [isCalendarSyncOpen, setIsCalendarSyncOpen] = useState(false);
+
+  // Inline Deal Drawer state (keeps user on /tasks without navigating away)
+  const [activeDealDrawer, setActiveDealDrawer] = useState<{
+    deal: DealItem;
+    pipelines: PipelineWithStages[];
+    sourceOptions: string[];
+    initialFieldDefinitions: DealCustomFieldDef[];
+  } | null>(null);
+  const [loadingDealId, setLoadingDealId] = useState<string | null>(null);
+
+  const openDealInDrawer = async (targetDealId: string) => {
+    if (!targetDealId || loadingDealId === targetDealId) return;
+    setLoadingDealId(targetDealId);
+    const res = await getDealDrawerDataAction(targetDealId);
+    setLoadingDealId(null);
+    if (res.success && res.deal && res.pipelines) {
+      setActiveDealDrawer({
+        deal: res.deal,
+        pipelines: res.pipelines,
+        sourceOptions: res.sourceOptions || [],
+        initialFieldDefinitions: res.initialFieldDefinitions || [],
+      });
+    } else if (res.error) {
+      alert(res.error);
+    }
+  };
+
+  const refreshActiveDealDrawer = async () => {
+    router.refresh();
+    if (!activeDealDrawer?.deal?.id) return;
+    const res = await getDealDrawerDataAction(activeDealDrawer.deal.id);
+    if (res.success && res.deal && res.pipelines) {
+      setActiveDealDrawer({
+        deal: res.deal,
+        pipelines: res.pipelines,
+        sourceOptions: res.sourceOptions || [],
+        initialFieldDefinitions: res.initialFieldDefinitions || [],
+      });
+    }
+  };
 
   // Complete Task Dialog state
   const [completingTaskId, setCompletingTaskId] = useState<string | null>(null);
@@ -547,10 +594,12 @@ export function TasksView({
         onDragStart={(e) => handleDragStart(e, task.id)}
         onClick={() => {
           if (task.deal?.id) {
-            router.push(`/deals?dealId=${task.deal.id}`);
+            openDealInDrawer(task.deal.id);
           }
         }}
         className={`group relative bg-white border rounded-xl p-3 shadow-xs hover:shadow-md transition-all select-none ${
+          loadingDealId === task.deal?.id ? "opacity-70 ring-2 ring-blue-400" : ""
+        } ${
           task.deal?.id ? "cursor-pointer hover:border-blue-400" : "cursor-grab active:cursor-grabbing"
         } ${
           task.isCompleted
@@ -619,17 +668,20 @@ export function TasksView({
           </div>
         </div>
 
-        {/* Line 2: Deal Title (Bold Blue Link) */}
+        {/* Line 2: Deal Title (Bold Blue Button) */}
         <div className="mb-1.5">
           {task.deal ? (
-            <Link
-              href={`/deals?dealId=${task.deal.id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="text-xs font-bold text-blue-600 hover:text-blue-800 line-clamp-1 flex items-center gap-1"
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openDealInDrawer(task.deal!.id);
+              }}
+              className="text-left text-xs font-bold text-blue-600 hover:text-blue-800 line-clamp-1 flex items-center gap-1 cursor-pointer"
               title={dealTitle}
             >
               <span>{dealTitle}</span>
-            </Link>
+            </button>
           ) : (
             <span className="text-xs font-semibold text-slate-400 italic">
               {dealTitle}
@@ -656,10 +708,13 @@ export function TasksView({
         {/* Line 4: Action Type & Title */}
         <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
           {task.deal ? (
-            <Link
-              href={`/deals?dealId=${task.deal.id}`}
-              onClick={(e) => e.stopPropagation()}
-              className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 hover:text-blue-600 min-w-0 flex-1 group/title"
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                openDealInDrawer(task.deal!.id);
+              }}
+              className="text-left flex items-center gap-1.5 text-xs font-semibold text-slate-800 hover:text-blue-600 min-w-0 flex-1 group/title cursor-pointer"
             >
               <TypeIcon className={`w-3.5 h-3.5 ${typeInfo.color} shrink-0`} />
               <span
@@ -670,7 +725,7 @@ export function TasksView({
               >
                 <span className="font-bold">{typeInfo.label}:</span> {task.title}
               </span>
-            </Link>
+            </button>
           ) : (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 min-w-0 flex-1">
               <TypeIcon className={`w-3.5 h-3.5 ${typeInfo.color} shrink-0`} />
@@ -1198,14 +1253,15 @@ export function TasksView({
 
                       <div className="min-w-0 flex-1 space-y-1.5">
                         {task.deal ? (
-                          <Link
-                            href={`/deals?dealId=${task.deal.id}`}
-                            className={`font-bold text-sm text-slate-900 hover:text-blue-600 block leading-snug ${
+                          <button
+                            type="button"
+                            onClick={() => openDealInDrawer(task.deal!.id)}
+                            className={`text-left font-bold text-sm text-slate-900 hover:text-blue-600 block leading-snug cursor-pointer ${
                               task.isCompleted ? "line-through text-slate-400" : ""
                             }`}
                           >
                             {task.title}
-                          </Link>
+                          </button>
                         ) : (
                           <div
                             className={`font-bold text-sm text-slate-900 leading-snug ${
@@ -1254,13 +1310,14 @@ export function TasksView({
                     {(task.deal || task.contact) && (
                       <div className="pl-9 space-y-1 text-xs">
                         {task.deal && (
-                          <Link
-                            href={`/deals?dealId=${task.deal.id}`}
-                            className="font-semibold text-blue-600 flex items-center gap-1.5"
+                          <button
+                            type="button"
+                            onClick={() => openDealInDrawer(task.deal!.id)}
+                            className="text-left font-semibold text-blue-600 flex items-center gap-1.5 cursor-pointer"
                           >
                             <Briefcase className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                             <span className="truncate">{task.deal.title}</span>
-                          </Link>
+                          </button>
                         )}
                         {task.contact && (
                           <div className="text-slate-500 flex items-center gap-1.5">
@@ -1406,14 +1463,15 @@ export function TasksView({
                         <td className="py-3.5 px-4">
                           <div className="space-y-1">
                             {task.deal ? (
-                              <Link
-                                href={`/deals?dealId=${task.deal.id}`}
-                                className={`font-bold text-slate-900 hover:text-blue-600 block ${
+                              <button
+                                type="button"
+                                onClick={() => openDealInDrawer(task.deal!.id)}
+                                className={`text-left font-bold text-slate-900 hover:text-blue-600 block cursor-pointer ${
                                   task.isCompleted ? "line-through text-slate-400" : ""
                                 }`}
                               >
                                 {task.title}
-                              </Link>
+                              </button>
                             ) : (
                               <div
                                 className={`font-bold text-slate-900 ${
@@ -1440,13 +1498,14 @@ export function TasksView({
                         <td className="py-3.5 px-4">
                           <div className="space-y-0.5">
                             {task.deal ? (
-                              <Link
-                                href={`/deals?dealId=${task.deal.id}`}
-                                className="font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1"
+                              <button
+                                type="button"
+                                onClick={() => openDealInDrawer(task.deal!.id)}
+                                className="text-left font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
                               >
                                 <Briefcase className="w-3 h-3 text-blue-500" />
                                 <span>{task.deal.title}</span>
-                              </Link>
+                              </button>
                             ) : null}
                             {task.contact ? (
                               <div className="text-[11px] text-slate-500 flex items-center gap-1">
@@ -1744,6 +1803,30 @@ export function TasksView({
         onClose={() => setIsCalendarSyncOpen(false)}
         icsUrl="https://crm.da-marketing.pro/api/calendar/admin.ics"
       />
+
+      {/* ================= INLINE DEAL DRAWER (stays in /tasks) ================= */}
+      {activeDealDrawer && (
+        <DealDrawer
+          key={activeDealDrawer.deal.id}
+          deal={activeDealDrawer.deal}
+          isOpen={!!activeDealDrawer}
+          onClose={() => {
+            setActiveDealDrawer(null);
+            router.refresh();
+          }}
+          isAdmin={isAdmin}
+          currentUserId={currentUserId}
+          users={users}
+          pipelines={activeDealDrawer.pipelines}
+          sourceOptions={activeDealDrawer.sourceOptions}
+          initialFieldDefinitions={activeDealDrawer.initialFieldDefinitions}
+          onDealDeleted={() => {
+            setActiveDealDrawer(null);
+            router.refresh();
+          }}
+          onDealUpdated={refreshActiveDealDrawer}
+        />
+      )}
     </div>
   );
 }

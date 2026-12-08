@@ -4,6 +4,8 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendPushToUser } from "@/lib/push";
+import { buildDealSourceOptions, resolveDealSource } from "@/lib/dealSource";
+import { DealCustomFieldDef, DealItem, PipelineWithStages } from "./types";
 import { Currency, FieldType, Prisma, Role, StageType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
@@ -364,6 +366,7 @@ export async function updateDeal(
 
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     revalidatePath("/whatsapp");
     revalidatePath("/");
     return { success: true };
@@ -1113,6 +1116,7 @@ export async function updateDealFullAction(
 
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     revalidatePath("/whatsapp");
     revalidatePath("/");
     return { success: true };
@@ -1139,6 +1143,7 @@ export async function addDealNoteAction(contactId: string, content: string) {
     });
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     return {
       success: true,
       note: {
@@ -1150,5 +1155,235 @@ export async function addDealNoteAction(contactId: string, content: string) {
     };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Ошибка добавления примечания" };
+  }
+}
+
+function parseDrawerFieldOptions(raw: unknown): string[] {
+  if (Array.isArray(raw)) {
+    return raw.map((item) => String(item || "").trim()).filter(Boolean);
+  }
+  if (typeof raw === "string" && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((item) => String(item || "").trim()).filter(Boolean);
+      }
+    } catch {
+      return raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+  }
+  return [];
+}
+
+// 14. Загрузка полных данных одной сделки для открытия DealDrawer поверх других разделов (например, Задачи)
+export async function getDealDrawerDataAction(dealId: string): Promise<{
+  success: boolean;
+  error?: string;
+  deal?: DealItem;
+  pipelines?: PipelineWithStages[];
+  sourceOptions?: string[];
+  initialFieldDefinitions?: DealCustomFieldDef[];
+}> {
+  try {
+    const user = await getAuthUser();
+    const isAdmin = user.role === Role.ADMIN;
+
+    const [rawDeal, rawPipelines, allFieldDefs] = await Promise.all([
+      prisma.deal.findUnique({
+        where: { id: dealId },
+        include: {
+          contact: {
+            select: {
+              id: true,
+              name: true,
+              phone: true,
+              company: true,
+              email: true,
+              tags: true,
+              customFields: true,
+              notes: {
+                select: {
+                  id: true,
+                  content: true,
+                  createdAt: true,
+                  author: {
+                    select: {
+                      id: true,
+                      name: true,
+                    },
+                  },
+                },
+                orderBy: { createdAt: "desc" },
+                take: 30,
+              },
+            },
+          },
+          whatsappMessages: {
+            select: { textContent: true },
+            orderBy: { timestamp: "desc" },
+            take: 3,
+          },
+          assignedTo: {
+            select: {
+              id: true,
+              name: true,
+              role: true,
+            },
+          },
+          stage: {
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              type: true,
+              order: true,
+            },
+          },
+          pipeline: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          payments: {
+            select: {
+              id: true,
+              amount: true,
+              currency: true,
+              amountInBaseCurrency: true,
+              paymentDate: true,
+              comment: true,
+            },
+            orderBy: { paymentDate: "desc" },
+          },
+          tasks: {
+            select: {
+              id: true,
+              title: true,
+              description: true,
+              taskType: true,
+              dueDate: true,
+              isCompleted: true,
+              completedAt: true,
+              resultComment: true,
+              assignedTo: {
+                select: {
+                  id: true,
+                  name: true,
+                },
+              },
+            },
+            orderBy: { dueDate: "asc" },
+          },
+        },
+      }),
+      prisma.pipeline.findMany({
+        orderBy: { order: "asc" },
+        include: {
+          stages: {
+            orderBy: { order: "asc" },
+            select: {
+              id: true,
+              name: true,
+              color: true,
+              order: true,
+              type: true,
+              pipelineId: true,
+            },
+          },
+        },
+      }),
+      prisma.customFieldDefinition.findMany({
+        orderBy: [{ order: "asc" }, { createdAt: "asc" }],
+      }),
+    ]);
+
+    if (!rawDeal) {
+      return { success: false, error: "Сделка не найдена" };
+    }
+
+    if (!isAdmin && rawDeal.assignedToId && rawDeal.assignedToId !== user.id) {
+      // Allow opening if user has a task assigned on this deal
+      const hasAssignedTask = rawDeal.tasks.some((t) => t.assignedTo?.id === user.id);
+      if (!hasAssignedTask) {
+        return { success: false, error: "Нет доступа к этой сделке" };
+      }
+    }
+
+    const dealTags =
+      rawDeal.tags && rawDeal.tags.length > 0
+        ? rawDeal.tags
+        : Array.isArray((rawDeal.customFields as any)?.tags)
+        ? (rawDeal.customFields as any).tags
+        : [];
+
+    const contactTags =
+      rawDeal.contact.tags && rawDeal.contact.tags.length > 0
+        ? rawDeal.contact.tags
+        : Array.isArray((rawDeal.contact.customFields as any)?.tags)
+        ? (rawDeal.contact.customFields as any).tags
+        : [];
+
+    const deal: DealItem = {
+      ...rawDeal,
+      tags: dealTags,
+      source: resolveDealSource(rawDeal),
+      customFields: (rawDeal.customFields as Record<string, unknown> | null) || {},
+      contact: {
+        id: rawDeal.contact.id,
+        name: rawDeal.contact.name,
+        phone: rawDeal.contact.phone,
+        company: rawDeal.contact.company,
+        email: rawDeal.contact.email,
+        tags: contactTags,
+        customFields: (rawDeal.contact.customFields as Record<string, unknown> | null) || {},
+        notes: (rawDeal.contact.notes || []).map((n) => ({
+          id: n.id,
+          content: n.content,
+          createdAt: n.createdAt.toISOString(),
+          author: n.author,
+        })),
+      },
+    };
+
+    const pipelines: PipelineWithStages[] = rawPipelines.map((p) => ({
+      ...p,
+      stages: p.stages.map((st) => ({
+        ...st,
+        deals: st.id === deal.stageId ? [deal] : [],
+      })),
+    }));
+
+    const sourceFieldDefs = allFieldDefs.filter((def) => /источник/i.test(def.name));
+    const dbSourceOptions = sourceFieldDefs.flatMap((def) =>
+      parseDrawerFieldOptions(def.options)
+    );
+    const sourceOptions = buildDealSourceOptions(dbSourceOptions);
+
+    const initialFieldDefinitions: DealCustomFieldDef[] = allFieldDefs.map((f) => ({
+      id: f.id,
+      entityType: f.entityType as "DEAL" | "CONTACT",
+      name: f.name,
+      fieldType: f.fieldType as "TEXT" | "NUMBER" | "DATE" | "SELECT",
+      options: parseDrawerFieldOptions(f.options),
+      isRequired: f.isRequired,
+      order: f.order,
+    }));
+
+    return {
+      success: true,
+      deal,
+      pipelines,
+      sourceOptions,
+      initialFieldDefinitions,
+    };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : "Ошибка загрузки сделки",
+    };
   }
 }
