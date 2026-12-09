@@ -1,13 +1,20 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { WhatsappMessageItem } from "../types";
 import {
   getContactWhatsappMessages,
   getDealWhatsappMessages,
   getWhatsappQuickTemplates,
   sendWhatsappMessage,
+  syncContactWhatsappHistoryAction,
 } from "../actions";
+import {
+  ContactPhoneOption,
+  extractContactPhones,
+  normalizePhoneValue,
+  pickDefaultWhatsappPhone,
+} from "@/lib/contactPhones";
 import { WhatsappMessageType } from "@prisma/client";
 import { VoiceMessagePlayer } from "./VoiceMessagePlayer";
 import { ChatInput } from "./ChatInput";
@@ -26,6 +33,7 @@ import {
   RefreshCw,
   Sparkles,
   Send,
+  Phone,
 } from "lucide-react";
 
 interface EmbeddedWhatsappChatProps {
@@ -33,6 +41,8 @@ interface EmbeddedWhatsappChatProps {
   dealId?: string;
   contactPhone: string;
   contactName: string;
+  contactPhones?: ContactPhoneOption[];
+  initialPhone?: string | null;
 }
 
 export function EmbeddedWhatsappChat({
@@ -40,9 +50,12 @@ export function EmbeddedWhatsappChat({
   dealId,
   contactPhone,
   contactName,
+  contactPhones,
+  initialPhone,
 }: EmbeddedWhatsappChatProps) {
   const [messages, setMessages] = useState<WhatsappMessageItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [isSyncingHistory, setIsSyncingHistory] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [templates, setTemplates] = useState<WhatsappQuickTemplate[]>(
     DEFAULT_WHATSAPP_QUICK_TEMPLATES
@@ -51,8 +64,57 @@ export function EmbeddedWhatsappChat({
   const [isSendingTemplate, setIsSendingTemplate] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const syncedPhonesRef = useRef<Set<string>>(new Set());
 
-  const cleanPhone = contactPhone.replace(/[^\d+]/g, "").trim();
+  const phoneOptions = useMemo<ContactPhoneOption[]>(() => {
+    if (contactPhones && contactPhones.length > 0) return contactPhones;
+    return extractContactPhones(contactPhone);
+  }, [contactPhones, contactPhone]);
+
+  const [selectedPhone, setSelectedPhone] = useState<string>(() =>
+    pickDefaultWhatsappPhone(phoneOptions, initialPhone)
+  );
+
+  // Update selected phone when initialPhone explicitly changes
+  useEffect(() => {
+    if (initialPhone) {
+      const next = pickDefaultWhatsappPhone(phoneOptions, initialPhone);
+      if (next) setSelectedPhone(next);
+    }
+  }, [initialPhone, phoneOptions]);
+
+  // Keep selectedPhone valid if phoneOptions change
+  useEffect(() => {
+    if (phoneOptions.length === 0) return;
+    const currentNorm = normalizePhoneValue(selectedPhone);
+    const stillValid =
+      currentNorm &&
+      phoneOptions.some(
+        (p) => p.last10 === currentNorm.last10 || p.digits === currentNorm.digits
+      );
+    if (!stillValid) {
+      setSelectedPhone(pickDefaultWhatsappPhone(phoneOptions, initialPhone));
+    }
+  }, [phoneOptions, selectedPhone, initialPhone]);
+
+  const activePhoneOption = useMemo(() => {
+    const norm = normalizePhoneValue(selectedPhone);
+    if (!norm) return phoneOptions[0] || null;
+    return (
+      phoneOptions.find((p) => p.last10 === norm.last10 || p.digits === norm.digits) ||
+      phoneOptions[0] ||
+      null
+    );
+  }, [phoneOptions, selectedPhone]);
+
+  const cleanPhone =
+    activePhoneOption?.cleanPhone ||
+    normalizePhoneValue(selectedPhone)?.cleanPhone ||
+    contactPhone.replace(/[^\d+]/g, "").trim();
+
+  // Filter messages when contact has multiple numbers? Show all contact messages,
+  // or highlight which phone each message belongs to so full history is never lost.
+  const hasMultiplePhones = phoneOptions.length > 1;
 
   useEffect(() => {
     getWhatsappQuickTemplates()
@@ -79,9 +141,50 @@ export function EmbeddedWhatsappChat({
     }
   }, [contactId, dealId]);
 
+  const handleSyncHistory = useCallback(
+    async (targetPhone?: string) => {
+      const phoneToSync = targetPhone || cleanPhone;
+      if (!phoneToSync || isSyncingHistory) return;
+      setIsSyncingHistory(true);
+      try {
+        await syncContactWhatsappHistoryAction({
+          contactId,
+          dealId,
+          phone: phoneToSync,
+        });
+        await loadMessages();
+      } catch (err) {
+        console.error("Failed to sync WhatsApp history:", err);
+      } finally {
+        setIsSyncingHistory(false);
+      }
+    },
+    [cleanPhone, contactId, dealId, isSyncingHistory, loadMessages]
+  );
+
   useEffect(() => {
     loadMessages();
   }, [loadMessages]);
+
+  // Автоматически один раз подтягиваем историю из WhatsApp по выбранному номеру (если диалог уже начинали с телефона)
+  useEffect(() => {
+    if (!cleanPhone) return;
+    const syncKey = `${contactId || dealId || "chat"}:${cleanPhone}`;
+    if (syncedPhonesRef.current.has(syncKey)) return;
+    syncedPhonesRef.current.add(syncKey);
+
+    syncContactWhatsappHistoryAction({
+      contactId,
+      dealId,
+      phone: cleanPhone,
+    })
+      .then((res) => {
+        if (res.success && (res.importedCount > 0 || res.linkedCount > 0)) {
+          loadMessages();
+        }
+      })
+      .catch(() => {});
+  }, [cleanPhone, contactId, dealId, loadMessages]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -151,27 +254,70 @@ export function EmbeddedWhatsappChat({
   return (
     <div className="flex flex-col h-full flex-1 min-h-0 bg-white rounded-xl sm:rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
       {/* Mini Header */}
-      <div className="h-9 sm:h-11 px-3 sm:px-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <MessageCircle className="w-4 h-4 text-emerald-600" />
-          <span className="text-xs font-bold text-slate-800">
+      <div className="min-h-9 sm:min-h-11 px-3 sm:px-3.5 py-1.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 min-w-0">
+          <MessageCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+          <span className="text-xs font-bold text-slate-800 shrink-0">
             Переписка WhatsApp ({messages.length})
           </span>
-          <span className="text-[10px] text-slate-400 font-mono">
-            {contactPhone}
-          </span>
+          {!hasMultiplePhones && cleanPhone && (
+            <span className="text-[10px] text-slate-400 font-mono truncate">
+              {cleanPhone}
+            </span>
+          )}
         </div>
 
         <button
           type="button"
-          onClick={loadMessages}
-          disabled={isLoading}
-          className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200 transition-colors cursor-pointer"
-          title="Обновить сообщения"
+          onClick={() => handleSyncHistory(cleanPhone)}
+          disabled={isLoading || isSyncingHistory}
+          className="px-2 py-1 text-[11px] font-medium text-slate-500 hover:text-emerald-700 rounded-lg hover:bg-slate-200/80 transition-colors cursor-pointer flex items-center gap-1 shrink-0"
+          title="Обновить и подтянуть историю из WhatsApp по выбранному номеру"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? "animate-spin text-emerald-600" : ""}`} />
+          <RefreshCw
+            className={`w-3.5 h-3.5 ${
+              isLoading || isSyncingHistory ? "animate-spin text-emerald-600" : ""
+            }`}
+          />
+          <span className="hidden sm:inline">
+            {isSyncingHistory ? "Синхр..." : "Обновить"}
+          </span>
         </button>
       </div>
+
+      {/* Multi-Phone Selector Bar (shown when contact has 2+ numbers, e.g. Раб. тел. + Номер Ватсапп) */}
+      {hasMultiplePhones && (
+        <div className="px-3 py-1.5 bg-emerald-50/60 border-b border-emerald-200/70 flex items-center gap-1.5 flex-wrap shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800/80 flex items-center gap-1 mr-0.5 shrink-0">
+            <Phone className="w-3 h-3 text-emerald-600" />
+            <span>Писать на:</span>
+          </span>
+          {phoneOptions.map((opt) => {
+            const isSelected = activePhoneOption?.cleanPhone === opt.cleanPhone;
+            return (
+              <button
+                key={opt.cleanPhone}
+                type="button"
+                onClick={() => {
+                  setSendError(null);
+                  setSelectedPhone(opt.cleanPhone);
+                }}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-all cursor-pointer flex items-center gap-1 ${
+                  isSelected
+                    ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                    : "bg-white text-slate-700 border-slate-200 hover:border-emerald-400 hover:text-emerald-700"
+                }`}
+                title={`Выбрать номер «${opt.label}»: ${opt.cleanPhone}`}
+              >
+                <span className={isSelected ? "text-emerald-100" : "text-slate-400"}>
+                  {opt.label}:
+                </span>
+                <span className="font-mono">{opt.cleanPhone}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Message List */}
       <div

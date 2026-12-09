@@ -751,6 +751,7 @@ export async function createDealFieldDefinitionAction(data: {
 
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     return { success: true, fieldId: field.id };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Ошибка создания поля" };
@@ -780,8 +781,10 @@ export async function updateDealFieldDefinitionAction(
       return { success: false, error: "Поле не найдено" };
     }
 
+    const oldName = existing.name;
+    const newName = data.name?.trim();
     const updateData: Record<string, unknown> = {};
-    if (data.name && data.name.trim()) updateData.name = data.name.trim();
+    if (newName) updateData.name = newName;
     if (data.fieldType) updateData.fieldType = data.fieldType;
     if (data.options !== undefined) updateData.options = JSON.stringify(data.options);
     if (data.isRequired !== undefined) updateData.isRequired = !!data.isRequired;
@@ -792,8 +795,50 @@ export async function updateDealFieldDefinitionAction(
       data: updateData,
     });
 
+    // Если поле переименовано — переносим значения в customFields, чтобы данные синхронно сохранялись
+    if (newName && newName !== oldName) {
+      if (existing.entityType === "CONTACT") {
+        const contactsToMigrate = await prisma.contact.findMany({
+          select: { id: true, customFields: true },
+        });
+        for (const c of contactsToMigrate) {
+          const cf =
+            c.customFields && typeof c.customFields === "object" && !Array.isArray(c.customFields)
+              ? { ...(c.customFields as Record<string, unknown>) }
+              : null;
+          if (cf && Object.prototype.hasOwnProperty.call(cf, oldName)) {
+            if (!cf[newName]) cf[newName] = cf[oldName];
+            delete cf[oldName];
+            await prisma.contact.update({
+              where: { id: c.id },
+              data: { customFields: cf as Prisma.InputJsonValue },
+            });
+          }
+        }
+      } else if (existing.entityType === "DEAL") {
+        const dealsToMigrate = await prisma.deal.findMany({
+          select: { id: true, customFields: true },
+        });
+        for (const d of dealsToMigrate) {
+          const cf =
+            d.customFields && typeof d.customFields === "object" && !Array.isArray(d.customFields)
+              ? { ...(d.customFields as Record<string, unknown>) }
+              : null;
+          if (cf && Object.prototype.hasOwnProperty.call(cf, oldName)) {
+            if (!cf[newName]) cf[newName] = cf[oldName];
+            delete cf[oldName];
+            await prisma.deal.update({
+              where: { id: d.id },
+              data: { customFields: cf as Prisma.InputJsonValue },
+            });
+          }
+        }
+      }
+    }
+
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     revalidatePath("/");
     return { success: true };
   } catch (err: unknown) {
@@ -817,6 +862,7 @@ export async function reorderDealFieldDefinitionsAction(orderedIds: string[]) {
 
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Ошибка изменения порядка полей" };
@@ -917,6 +963,7 @@ export async function deleteDealFieldDefinitionAction(fieldId: string) {
 
     revalidatePath("/deals");
     revalidatePath("/contacts");
+    revalidatePath("/tasks");
     return { success: true };
   } catch (err: unknown) {
     return { success: false, error: err instanceof Error ? err.message : "Ошибка удаления поля" };
@@ -1007,8 +1054,9 @@ export async function updateDealFullAction(
 
     if (data.customFields) {
       for (const [k, v] of Object.entries(data.customFields)) {
+        if (k === "tags") continue;
         const oldVal = prevCustom[k];
-        if (oldVal !== v) {
+        if (String(oldVal ?? "") !== String(v ?? "")) {
           const displayVal = v === true ? "Да" : v === false ? "Нет" : String(v || "—");
           auditLogs.push(`Для поля «${k}» установлено значение «${displayVal}»`);
         }
@@ -1087,7 +1135,8 @@ export async function updateDealFullAction(
             ? { ...(deal.contact.customFields as Record<string, unknown>) }
             : {});
         for (const [k, v] of Object.entries(data.contact.customFields)) {
-          if (prevContactCustom[k] !== v) {
+          if (k === "tags") continue;
+          if (String(prevContactCustom[k] ?? "") !== String(v ?? "")) {
             auditLogs.push(`Для контакта поле «${k}»: «${v || "—"}»`);
           }
           prevContactCustom[k] = v;

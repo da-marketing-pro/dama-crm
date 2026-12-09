@@ -1150,3 +1150,151 @@ export async function fetchEvolutionChats(params: {
 
   return { ok: true, chats };
 }
+
+export interface EvolutionHistoryMessage {
+  remoteJid: string;
+  fromMe: boolean;
+  senderName?: string;
+  messageType: "TEXT" | "IMAGE" | "AUDIO" | "DOCUMENT";
+  textContent?: string;
+  fileName?: string;
+  timestamp: string;
+}
+
+function unwrapEvoMessageObj(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  for (const wrapper of [
+    "ephemeralMessage",
+    "viewOnceMessage",
+    "viewOnceMessageV2",
+    "documentWithCaptionMessage",
+  ]) {
+    const inner = obj[wrapper] as Record<string, unknown> | undefined;
+    if (inner?.message && typeof inner.message === "object") {
+      return unwrapEvoMessageObj(inner.message);
+    }
+  }
+  return obj;
+}
+
+/**
+ * Загружает последние сообщения по конкретному номеру из Evolution API v2 (/chat/findMessages/{instance}).
+ */
+export async function fetchEvolutionChatMessages(params: {
+  apiUrl: string;
+  apiKey: string;
+  instanceName: string;
+  phone: string;
+  limit?: number;
+}): Promise<{ ok: boolean; messages: EvolutionHistoryMessage[]; error?: string }> {
+  const digits = params.phone.replace(/\D/g, "");
+  if (digits.length < 7) {
+    return { ok: false, messages: [], error: "Некорректный номер телефона" };
+  }
+
+  const targetJid = `${digits}@s.whatsapp.net`;
+  const limit = params.limit ?? 40;
+
+  const res = await evoFetch<unknown>(
+    params.apiUrl,
+    params.apiKey,
+    `/chat/findMessages/${encodeURIComponent(params.instanceName)}`,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        where: {
+          key: {
+            remoteJid: targetJid,
+          },
+        },
+        limit,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    return { ok: false, messages: [], error: res.error };
+  }
+
+  // Evolution API v2 may return { messages: { records: [...] } } or { records: [...] } or [...]
+  let rawRecords: Record<string, unknown>[] = [];
+  if (res.data && typeof res.data === "object" && !Array.isArray(res.data)) {
+    const d = res.data as Record<string, unknown>;
+    if (d.messages && typeof d.messages === "object" && !Array.isArray(d.messages)) {
+      const mObj = d.messages as Record<string, unknown>;
+      if (Array.isArray(mObj.records)) {
+        rawRecords = mObj.records as Record<string, unknown>[];
+      }
+    }
+  }
+  if (rawRecords.length === 0) {
+    rawRecords = normalizeArrayPayload(res.data, ["records", "messages", "data"]);
+  }
+
+  const parsed: EvolutionHistoryMessage[] = [];
+
+  for (const item of rawRecords) {
+    const key = (item.key || {}) as Record<string, unknown>;
+    const rawJid = String(key.remoteJid || item.remoteJid || targetJid);
+    if (rawJid.endsWith("@g.us") || rawJid === "status@broadcast") continue;
+
+    const fromMe = key.fromMe === true || item.fromMe === true;
+    const msgObj = unwrapEvoMessageObj(item.message);
+
+    let messageType: "TEXT" | "IMAGE" | "AUDIO" | "DOCUMENT" = "TEXT";
+    let textContent: string | undefined;
+    let fileName: string | undefined;
+
+    const img = msgObj.imageMessage as Record<string, unknown> | undefined;
+    const aud = (msgObj.audioMessage || msgObj.pttMessage) as Record<string, unknown> | undefined;
+    const doc = msgObj.documentMessage as Record<string, unknown> | undefined;
+    const vid = msgObj.videoMessage as Record<string, unknown> | undefined;
+    const ext = msgObj.extendedTextMessage as Record<string, unknown> | undefined;
+
+    if (img) {
+      messageType = "IMAGE";
+      textContent = typeof img.caption === "string" ? img.caption : "[Изображение]";
+    } else if (aud) {
+      messageType = "AUDIO";
+      textContent = "[Голосовое сообщение]";
+    } else if (doc) {
+      messageType = "DOCUMENT";
+      fileName =
+        (typeof doc.fileName === "string" && doc.fileName) ||
+        (typeof doc.title === "string" && doc.title) ||
+        "Документ";
+      textContent = typeof doc.caption === "string" ? doc.caption : `Документ: ${fileName}`;
+    } else if (vid) {
+      const cap = typeof vid.caption === "string" ? vid.caption : "";
+      textContent = cap ? `[Видео] ${cap}` : "[Видеосообщение]";
+    } else {
+      textContent =
+        (typeof msgObj.conversation === "string" && msgObj.conversation) ||
+        (typeof ext?.text === "string" && ext.text) ||
+        (typeof item.text === "string" && item.text) ||
+        undefined;
+    }
+
+    if (!textContent) continue;
+
+    const ts =
+      extractTimestampIso(item.messageTimestamp, item.timestamp) || new Date().toISOString();
+    const senderName =
+      (typeof item.pushName === "string" && item.pushName.trim()) || undefined;
+
+    parsed.push({
+      remoteJid: `+${digits}`,
+      fromMe,
+      senderName,
+      messageType,
+      textContent,
+      fileName,
+      timestamp: ts,
+    });
+  }
+
+  parsed.sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+
+  return { ok: true, messages: parsed };
+}

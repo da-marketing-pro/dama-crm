@@ -20,8 +20,10 @@ import {
   sendEvolutionMessage,
   setEvolutionWebhook,
   fetchEvolutionChats,
+  fetchEvolutionChatMessages,
   fetchEvolutionLabels,
 } from "@/lib/evolutionApi";
+import { extractContactPhones, normalizePhoneValue } from "@/lib/contactPhones";
 import {
   DEFAULT_IGNORED_LABEL_NAMES,
   extractPhoneKeyAndRaw,
@@ -454,20 +456,7 @@ export async function sendWhatsappMessage(data: {
     let resolvedDealId = data.dealId || null;
 
     if (!resolvedContactId && parsedOutJid && !parsedOutJid.isLid && parsedOutJid.last10.length >= 10) {
-      const matchedContact = await prisma.contact.findFirst({
-        where: {
-          OR: [
-            { phone: storedRemoteJid },
-            { phone: { contains: parsedOutJid.last10 } },
-          ],
-        },
-        include: {
-          deals: {
-            include: { stage: true },
-            orderBy: { createdAt: "desc" },
-          },
-        },
-      });
+      const matchedContact = await findContactByAnyPhone(data.remoteJid);
       if (matchedContact) {
         resolvedContactId = matchedContact.id;
         if (!resolvedDealId && matchedContact.deals.length > 0) {
@@ -570,6 +559,100 @@ async function findWhatsappIncomingPipeline() {
   return { pipeline: targetPipeline, stage: firstOpenStage };
 }
 
+/**
+ * Ищет контакт по ЛЮБОМУ из его номеров:
+ * 1) Основной contact.phone (точное совпадение или последние 10 цифр)
+ * 2) Все дополнительные телефонные поля в contact.customFields (например, «Номер Ватсапп»)
+ * 3) Телефонные поля в deal.customFields
+ */
+async function findContactByAnyPhone(rawPhone: string, rawRemoteJid?: string) {
+  const normalizedPhone = extractPhoneKeyAndRaw(rawPhone, rawRemoteJid);
+  if (!normalizedPhone || normalizedPhone.isLid) return null;
+
+  const cleanPhone = normalizedPhone.rawDisplay;
+  const last10 = normalizedPhone.last10;
+  const phoneKey = normalizedPhone.phoneKey;
+
+  // 1. Быстрый поиск по основному полю contact.phone
+  const direct = await prisma.contact.findFirst({
+    where: {
+      OR: [
+        { phone: cleanPhone },
+        ...(last10.length >= 10 ? [{ phone: { contains: last10 } }] : []),
+      ],
+    },
+    include: {
+      deals: {
+        include: { stage: true },
+        orderBy: { createdAt: "desc" },
+      },
+    },
+  });
+  if (direct) return direct;
+
+  if (phoneKey.length < 7 && last10.length < 7) return null;
+
+  // 2. Поиск по всем контактам с учетом форматирования contact.phone и кастомных полей (Номер Ватсапп и др.)
+  const allContacts = await prisma.contact.findMany({
+    select: { id: true, phone: true, customFields: true },
+  });
+
+  const matchedContactRow = allContacts.find((c) => {
+    const phones = extractContactPhones(
+      c.phone,
+      (c.customFields as Record<string, unknown> | null) || null
+    );
+    return phones.some(
+      (p) =>
+        p.digits === phoneKey ||
+        (last10.length >= 10 && p.last10 === last10)
+    );
+  });
+
+  if (matchedContactRow) {
+    return prisma.contact.findUnique({
+      where: { id: matchedContactRow.id },
+      include: {
+        deals: {
+          include: { stage: true },
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+  }
+
+  // 3. Проверка телефонных полей в deal.customFields
+  const allDeals = await prisma.deal.findMany({
+    select: { id: true, contactId: true, customFields: true },
+  });
+
+  const matchedDealRow = allDeals.find((d) => {
+    const phones = extractContactPhones(
+      null,
+      (d.customFields as Record<string, unknown> | null) || null
+    );
+    return phones.some(
+      (p) =>
+        p.digits === phoneKey ||
+        (last10.length >= 10 && p.last10 === last10)
+    );
+  });
+
+  if (matchedDealRow?.contactId) {
+    return prisma.contact.findUnique({
+      where: { id: matchedDealRow.contactId },
+      include: {
+        deals: {
+          include: { stage: true },
+          orderBy: { createdAt: "desc" },
+        },
+      },
+    });
+  }
+
+  return null;
+}
+
 // 4. Логика обработки входящего вебхука WhatsApp (вызывается из API и симулятора)
 export async function processIncomingWhatsappWebhook(payload: {
   phone: string;
@@ -615,46 +698,8 @@ export async function processIncomingWhatsappWebhook(payload: {
       };
     }
 
-    // 1. Проверяем, существует ли контакт (с учетом любого форматирования номера в CRM)
-    const last10 = normalizedPhone.last10;
-    let contact = await prisma.contact.findFirst({
-      where: {
-        OR: [
-          { phone: cleanPhone },
-          ...(last10.length >= 10 ? [{ phone: { contains: last10 } }] : []),
-        ],
-      },
-      include: {
-        deals: {
-          include: { stage: true },
-          orderBy: { createdAt: "desc" },
-        },
-      },
-    });
-
-    if (!contact && digits.length >= 10) {
-      const allContacts = await prisma.contact.findMany({
-        select: { id: true, phone: true },
-      });
-      const matched = allContacts.find((c) => {
-        const parsed = extractPhoneKeyAndRaw(c.phone);
-        return (
-          parsed?.phoneKey === normalizedPhone.phoneKey ||
-          (parsed?.last10 && parsed.last10 === last10)
-        );
-      });
-      if (matched) {
-        contact = await prisma.contact.findUnique({
-          where: { id: matched.id },
-          include: {
-            deals: {
-              include: { stage: true },
-              orderBy: { createdAt: "desc" },
-            },
-          },
-        });
-      }
-    }
+    // 1. Проверяем, существует ли контакт по ЛЮБОМУ из его номеров (основной phone, Номер Ватсапп и другие поля)
+    let contact = await findContactByAnyPhone(payload.phone, payload.rawRemoteJid);
 
     let dealId: string | null = null;
     let isNewContact = false;
@@ -1088,22 +1133,120 @@ export async function getChatMessages(remoteJid: string): Promise<WhatsappMessag
   }));
 }
 
-// 7. Получить сообщения для карточки контакта
+// 7. Получить сообщения для карточки контакта (по всем номерам контакта, включая Номер Ватсапп)
 export async function getContactWhatsappMessages(contactId: string): Promise<WhatsappMessageItem[]> {
   await getAuthUser();
   const contact = await prisma.contact.findUnique({
     where: { id: contactId },
+    include: {
+      deals: {
+        select: { id: true, customFields: true, stage: { select: { type: true } } },
+        orderBy: { createdAt: "desc" },
+      },
+    },
   });
   if (!contact) return [];
 
-  const cleanPhone = contact.phone.replace(/[^\d+]/g, "").trim();
+  const allPhones = extractContactPhones(
+    contact.phone,
+    (contact.customFields as Record<string, unknown> | null) || null
+  );
+
+  const phoneOrConditions: Prisma.WhatsappMessageWhereInput[] = [];
+  for (const p of allPhones) {
+    phoneOrConditions.push({ remoteJid: p.cleanPhone });
+    phoneOrConditions.push({ remoteJid: p.digits });
+    if (p.last10.length >= 10) {
+      phoneOrConditions.push({ remoteJid: { contains: p.last10 } });
+    }
+  }
+
+  // Автоматически допривязываем существующие сообщения по номерам контакта, если ранее они не были привязаны
+  if (phoneOrConditions.length > 0) {
+    const primaryDealId =
+      contact.deals.find((d) => d.stage.type === StageType.OPEN)?.id ||
+      contact.deals[0]?.id ||
+      null;
+    await prisma.whatsappMessage.updateMany({
+      where: {
+        contactId: null,
+        OR: phoneOrConditions,
+      },
+      data: {
+        contactId,
+        ...(primaryDealId ? { dealId: primaryDealId } : {}),
+      },
+    });
+  }
+
+  const messages = await prisma.whatsappMessage.findMany({
+    where: {
+      OR: [{ contactId }, ...phoneOrConditions],
+    },
+    orderBy: { timestamp: "asc" },
+  });
+
+  return messages.map((m) => ({
+    id: m.id,
+    instanceId: m.instanceId,
+    contactId: m.contactId,
+    dealId: m.dealId,
+    remoteJid: m.remoteJid,
+    fromMe: m.fromMe,
+    senderName: m.senderName,
+    messageType: m.messageType,
+    textContent: m.textContent,
+    mediaUrl: m.mediaUrl,
+    fileName: m.fileName,
+    timestamp: m.timestamp.toISOString(),
+    createdAt: m.createdAt.toISOString(),
+  }));
+}
+
+// 8. Получить сообщения для карточки сделки (по всем номерам контакта и сделки)
+export async function getDealWhatsappMessages(dealId: string): Promise<WhatsappMessageItem[]> {
+  await getAuthUser();
+  const deal = await prisma.deal.findUnique({
+    where: { id: dealId },
+    include: { contact: true },
+  });
+  if (!deal) return [];
+
+  const allPhones = extractContactPhones(
+    deal.contact?.phone,
+    (deal.contact?.customFields as Record<string, unknown> | null) || null,
+    (deal.customFields as Record<string, unknown> | null) || null
+  );
+
+  const phoneOrConditions: Prisma.WhatsappMessageWhereInput[] = [];
+  for (const p of allPhones) {
+    phoneOrConditions.push({ remoteJid: p.cleanPhone });
+    phoneOrConditions.push({ remoteJid: p.digits });
+    if (p.last10.length >= 10) {
+      phoneOrConditions.push({ remoteJid: { contains: p.last10 } });
+    }
+  }
+
+  // Автопривязка сообщений по номерам контакта/сделки, если ранее они были без привязки
+  if (phoneOrConditions.length > 0 && deal.contactId) {
+    await prisma.whatsappMessage.updateMany({
+      where: {
+        OR: [{ contactId: null }, { dealId: null }],
+        AND: [{ OR: phoneOrConditions }],
+      },
+      data: {
+        contactId: deal.contactId,
+        dealId,
+      },
+    });
+  }
 
   const messages = await prisma.whatsappMessage.findMany({
     where: {
       OR: [
-        { contactId },
-        { remoteJid: cleanPhone },
-        ...(cleanPhone.length >= 10 ? [{ remoteJid: { contains: cleanPhone.slice(-10) } }] : []),
+        { dealId },
+        ...(deal.contactId ? [{ contactId: deal.contactId }] : []),
+        ...phoneOrConditions,
       ],
     },
     orderBy: { timestamp: "asc" },
@@ -1126,44 +1269,142 @@ export async function getContactWhatsappMessages(contactId: string): Promise<Wha
   }));
 }
 
-// 8. Получить сообщения для карточки сделки
-export async function getDealWhatsappMessages(dealId: string): Promise<WhatsappMessageItem[]> {
-  await getAuthUser();
-  const deal = await prisma.deal.findUnique({
-    where: { id: dealId },
-    include: { contact: true },
-  });
-  if (!deal) return [];
+// 8B. Подтянуть историю WhatsApp по конкретному номеру (из БД и из Evolution API) в историю контакта/сделки
+export async function syncContactWhatsappHistoryAction(params: {
+  contactId?: string;
+  dealId?: string;
+  phone: string;
+}): Promise<{ success: boolean; importedCount: number; linkedCount: number; error?: string }> {
+  try {
+    await getAuthUser();
+    const norm = normalizePhoneValue(params.phone);
+    if (!norm) {
+      return { success: false, importedCount: 0, linkedCount: 0, error: "Некорректный номер" };
+    }
 
-  const cleanPhone = deal.contact?.phone ? deal.contact.phone.replace(/[^\d+]/g, "").trim() : "";
+    let resolvedContactId = params.contactId || null;
+    let resolvedDealId = params.dealId || null;
 
-  const messages = await prisma.whatsappMessage.findMany({
-    where: {
-      OR: [
-        { dealId },
-        ...(deal.contactId ? [{ contactId: deal.contactId }] : []),
-        ...(cleanPhone ? [{ remoteJid: cleanPhone }] : []),
-        ...(cleanPhone.length >= 10 ? [{ remoteJid: { contains: cleanPhone.slice(-10) } }] : []),
-      ],
-    },
-    orderBy: { timestamp: "asc" },
-  });
+    if (!resolvedContactId && resolvedDealId) {
+      const d = await prisma.deal.findUnique({
+        where: { id: resolvedDealId },
+        select: { contactId: true },
+      });
+      if (d?.contactId) resolvedContactId = d.contactId;
+    }
 
-  return messages.map((m) => ({
-    id: m.id,
-    instanceId: m.instanceId,
-    contactId: m.contactId,
-    dealId: m.dealId,
-    remoteJid: m.remoteJid,
-    fromMe: m.fromMe,
-    senderName: m.senderName,
-    messageType: m.messageType,
-    textContent: m.textContent,
-    mediaUrl: m.mediaUrl,
-    fileName: m.fileName,
-    timestamp: m.timestamp.toISOString(),
-    createdAt: m.createdAt.toISOString(),
-  }));
+    // 1. Привязываем уже существующие в БД сообщения по этому номеру
+    const phoneMatchers: Prisma.WhatsappMessageWhereInput[] = [
+      { remoteJid: norm.cleanPhone },
+      { remoteJid: norm.digits },
+      ...(norm.last10.length >= 10 ? [{ remoteJid: { contains: norm.last10 } }] : []),
+    ];
+
+    let linkedCount = 0;
+    if (resolvedContactId || resolvedDealId) {
+      const upd = await prisma.whatsappMessage.updateMany({
+        where: {
+          OR: phoneMatchers,
+          AND: [
+            {
+              OR: [
+                ...(resolvedContactId ? [{ contactId: null }] : []),
+                ...(resolvedDealId ? [{ dealId: null }] : []),
+              ],
+            },
+          ],
+        },
+        data: {
+          ...(resolvedContactId ? { contactId: resolvedContactId } : {}),
+          ...(resolvedDealId ? { dealId: resolvedDealId } : {}),
+        },
+      });
+      linkedCount = upd.count;
+    }
+
+    // 2. Подтягиваем сообщения из Evolution API, если шлюз настроен
+    const instance = await getOrCreateDefaultInstance();
+    let importedCount = 0;
+
+    if (instance && isConfiguredEvolutionGateway(instance.apiUrl, instance.apiKey)) {
+      const instanceName = normalizeEvolutionInstanceName(instance.name, instance.id);
+      const evoRes = await fetchEvolutionChatMessages({
+        apiUrl: instance.apiUrl!,
+        apiKey: instance.apiKey!,
+        instanceName,
+        phone: norm.digits,
+        limit: 40,
+      });
+
+      if (evoRes.ok && evoRes.messages.length > 0) {
+        const existingMsgs = await prisma.whatsappMessage.findMany({
+          where: { OR: phoneMatchers },
+          select: { fromMe: true, textContent: true, timestamp: true },
+        });
+
+        for (const msg of evoRes.messages) {
+          const msgTs = new Date(msg.timestamp).getTime();
+          const normalizedText = (msg.textContent || "").trim();
+          const alreadyExists = existingMsgs.some((ex) => {
+            if (ex.fromMe !== msg.fromMe) return false;
+            const timeDiff = Math.abs(ex.timestamp.getTime() - msgTs);
+            if (timeDiff > 120_000) return false;
+            return (ex.textContent || "").trim() === normalizedText;
+          });
+
+          if (alreadyExists) continue;
+
+          const dbType =
+            msg.messageType === "IMAGE"
+              ? WhatsappMessageType.IMAGE
+              : msg.messageType === "AUDIO"
+              ? WhatsappMessageType.AUDIO
+              : msg.messageType === "DOCUMENT"
+              ? WhatsappMessageType.DOCUMENT
+              : WhatsappMessageType.TEXT;
+
+          await prisma.whatsappMessage.create({
+            data: {
+              instanceId: instance.id,
+              remoteJid: norm.cleanPhone,
+              contactId: resolvedContactId,
+              dealId: resolvedDealId,
+              fromMe: msg.fromMe,
+              senderName: msg.fromMe
+                ? "WhatsApp (телефон)"
+                : msg.senderName || norm.cleanPhone,
+              messageType: dbType,
+              textContent: msg.textContent || null,
+              fileName: msg.fileName || null,
+              timestamp: new Date(msg.timestamp),
+            },
+          });
+
+          existingMsgs.push({
+            fromMe: msg.fromMe,
+            textContent: msg.textContent || null,
+            timestamp: new Date(msg.timestamp),
+          });
+          importedCount++;
+        }
+      }
+    }
+
+    if (importedCount > 0 || linkedCount > 0) {
+      revalidatePath("/whatsapp");
+      revalidatePath("/contacts");
+      revalidatePath("/deals");
+    }
+
+    return { success: true, importedCount, linkedCount };
+  } catch (err: unknown) {
+    return {
+      success: false,
+      importedCount: 0,
+      linkedCount: 0,
+      error: err instanceof Error ? err.message : "Ошибка синхронизации истории WhatsApp",
+    };
+  }
 }
 
 // 9. Смена этапа сделки прямо из боковой панели чата

@@ -27,6 +27,11 @@ import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import { buildDealSourceOptions } from "@/lib/dealSource";
 import { Currency, StageType } from "@prisma/client";
 import { EmbeddedWhatsappChat } from "@/modules/whatsapp/components/EmbeddedWhatsappChat";
+import {
+  extractContactPhones,
+  isPhoneFieldName,
+  normalizePhoneValue,
+} from "@/lib/contactPhones";
 import { DealFieldSettingsModal } from "./DealFieldSettingsModal";
 import { EditTaskModal, TaskEditableData } from "@/modules/tasks/components/EditTaskModal";
 import {
@@ -125,6 +130,7 @@ export function DealDrawer({
 
   // Right column view: feed or full WhatsApp
   const [rightView, setRightView] = useState<"feed" | "whatsapp">("feed");
+  const [preferredWhatsappPhone, setPreferredWhatsappPhone] = useState<string | null>(null);
 
   // Search filter for timeline
   const [feedSearch, setFeedSearch] = useState("");
@@ -799,6 +805,16 @@ export function DealDrawer({
     const stdSet = new Set(standardDealFields.map((f) => f.name.toLowerCase()));
     return customDealDefs.filter((f) => !stdSet.has(f.name.toLowerCase()));
   }, [customDealDefs, standardDealFields]);
+
+  const availableContactPhones = useMemo(
+    () =>
+      extractContactPhones(
+        contactPhone || deal.contact?.phone || "",
+        contactCustomFields,
+        dealCustomFields
+      ),
+    [contactPhone, deal.contact?.phone, contactCustomFields, dealCustomFields]
+  );
 
   const filteredCustomContactFields = useMemo(() => {
     const stdSet = new Set(standardContactFields.map((f) => f.name.toLowerCase()));
@@ -2006,10 +2022,11 @@ export function DealDrawer({
                             <button
                               type="button"
                               onClick={() => {
+                                setPreferredWhatsappPhone(contactPhone);
                                 setRightView("whatsapp");
                                 setMobileActiveTab("right");
                               }}
-                              title="Открыть диалог в WhatsApp"
+                              title="Открыть диалог в WhatsApp по этому номеру"
                               className="p-1.5 rounded bg-emerald-950/70 border border-emerald-800/60 text-emerald-400 hover:bg-emerald-900/80 transition-colors cursor-pointer flex items-center justify-center shrink-0"
                             >
                               <MessageCircle className="w-3.5 h-3.5" />
@@ -2239,18 +2256,46 @@ export function DealDrawer({
                                 className="w-full bg-[#162838] border border-[#223c56] text-slate-200 text-xs rounded px-2.5 py-1.5 focus:border-[#2e70e9] focus:outline-none"
                               />
                             ) : (
-                              <input
-                                type="text"
-                                placeholder="..."
-                                value={(contactCustomFields[def.name] as string) || ""}
-                                onChange={(e) =>
-                                  setContactCustomFields((prev) => ({
-                                    ...prev,
-                                    [def.name]: e.target.value,
-                                  }))
-                                }
-                                className="w-full bg-[#162838] border border-[#223c56] text-slate-200 text-xs rounded px-2.5 py-1.5 focus:border-[#2e70e9] focus:outline-none"
-                              />
+                              <div className="flex items-center gap-1.5">
+                                {isPhoneFieldName(def.name) &&
+                                  normalizePhoneValue(contactCustomFields[def.name]) && (
+                                    <>
+                                      <a
+                                        href={`tel:${String(contactCustomFields[def.name] || "").replace(/\s+/g, "")}`}
+                                        title={`Позвонить (${def.name})`}
+                                        className="p-1.5 rounded bg-blue-950/80 border border-blue-800/60 text-blue-400 hover:bg-blue-900 transition-colors flex items-center justify-center shrink-0 cursor-pointer"
+                                      >
+                                        <Phone className="w-3.5 h-3.5" />
+                                      </a>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPreferredWhatsappPhone(
+                                            String(contactCustomFields[def.name] || "")
+                                          );
+                                          setRightView("whatsapp");
+                                          setMobileActiveTab("right");
+                                        }}
+                                        title={`Написать в WhatsApp (${def.name})`}
+                                        className="p-1.5 rounded bg-emerald-950/70 border border-emerald-800/60 text-emerald-400 hover:bg-emerald-900/80 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                                      >
+                                        <MessageCircle className="w-3.5 h-3.5" />
+                                      </button>
+                                    </>
+                                  )}
+                                <input
+                                  type="text"
+                                  placeholder="..."
+                                  value={(contactCustomFields[def.name] as string) || ""}
+                                  onChange={(e) =>
+                                    setContactCustomFields((prev) => ({
+                                      ...prev,
+                                      [def.name]: e.target.value,
+                                    }))
+                                  }
+                                  className="flex-1 min-w-0 bg-[#162838] border border-[#223c56] text-slate-200 text-xs rounded px-2.5 py-1.5 focus:border-[#2e70e9] focus:outline-none"
+                                />
+                              </div>
                             )}
                           </div>
                         </div>
@@ -2457,6 +2502,8 @@ export function DealDrawer({
                   contactId={deal.contactId}
                   contactPhone={contactPhone || deal.contact?.phone || ""}
                   contactName={contactName || deal.contact?.name || deal.title}
+                  contactPhones={availableContactPhones}
+                  initialPhone={preferredWhatsappPhone}
                 />
               </div>
             ) : (
