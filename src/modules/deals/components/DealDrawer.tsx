@@ -301,6 +301,11 @@ export function DealDrawer({
   const [taskType, setTaskType] = useState("CALL");
   const [taskDueDate, setTaskDueDate] = useState("");
   const [taskAssignedId, setTaskAssignedId] = useState(currentUserId);
+  const [syncTaskToGoogleCalendar, setSyncTaskToGoogleCalendar] = useState(false);
+  const [calendarSyncNotice, setCalendarSyncNotice] = useState<{
+    type: "success" | "warning";
+    text: string;
+  } | null>(null);
   const [isTaskSubmitting, setIsTaskSubmitting] = useState(false);
 
   // Task completion state
@@ -620,14 +625,32 @@ export function DealDrawer({
       dealId: deal.id,
       contactId: deal.contactId,
       assignedToId: taskAssignedId,
+      syncToGoogleCalendar: syncTaskToGoogleCalendar,
     });
 
     setIsTaskSubmitting(false);
     if (!res.success) {
       setErrorMessage(res.error || "Ошибка создания задачи");
     } else {
+      if (syncTaskToGoogleCalendar) {
+        if (res.googleCalendarSynced) {
+          setCalendarSyncNotice({
+            type: "success",
+            text: "Задача сохранена в CRM и автоматически добавлена в Google Календарь",
+          });
+        } else {
+          setCalendarSyncNotice({
+            type: "warning",
+            text:
+              res.googleCalendarError ||
+              "Задача создана в CRM, но не передана в Google Календарь",
+          });
+        }
+        setTimeout(() => setCalendarSyncNotice(null), 6000);
+      }
       setTaskTitle("");
       setTaskDueDate("");
+      setSyncTaskToGoogleCalendar(false);
       setComposerMode("note");
       if (onDealUpdated) onDealUpdated();
     }
@@ -2873,23 +2896,55 @@ export function DealDrawer({
                         </select>
                       </div>
 
-                      <div className="flex justify-end gap-2 pt-1">
-                        <button
-                          type="button"
-                          onClick={() => setComposerMode("note")}
-                          className="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200"
-                        >
-                          Отмена
-                        </button>
-                        <button
-                          type="submit"
-                          disabled={isTaskSubmitting || !taskTitle.trim() || !taskDueDate}
-                          className="px-4 py-1.5 bg-[#2e70e9] hover:bg-[#2358b8] text-white text-xs font-semibold rounded disabled:opacity-50 transition-colors"
-                        >
-                          {isTaskSubmitting ? "Создание..." : "Поставить задачу"}
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <label className="inline-flex items-center gap-2 text-xs text-slate-300 hover:text-white cursor-pointer select-none">
+                          <input
+                            type="checkbox"
+                            checked={syncTaskToGoogleCalendar}
+                            onChange={(e) => setSyncTaskToGoogleCalendar(e.target.checked)}
+                            className="w-4 h-4 rounded border-[#223c56] bg-[#162838] text-[#2e70e9] focus:ring-[#2e70e9] cursor-pointer"
+                          />
+                          <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                          <span>Передать в Google Календарь</span>
+                        </label>
+
+                        <div className="flex items-center gap-2 ml-auto">
+                          <button
+                            type="button"
+                            onClick={() => setComposerMode("note")}
+                            className="px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200 cursor-pointer"
+                          >
+                            Отмена
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={isTaskSubmitting || !taskTitle.trim() || !taskDueDate}
+                            className="px-4 py-1.5 bg-[#2e70e9] hover:bg-[#2358b8] text-white text-xs font-semibold rounded disabled:opacity-50 transition-colors cursor-pointer"
+                          >
+                            {isTaskSubmitting ? "Создание..." : "Поставить задачу"}
+                          </button>
+                        </div>
                       </div>
                     </form>
+                  )}
+
+                  {calendarSyncNotice && (
+                    <div
+                      className={`mt-2 px-3 py-2 rounded-lg text-xs flex items-center justify-between gap-2 border ${
+                        calendarSyncNotice.type === "success"
+                          ? "bg-emerald-950/60 border-emerald-700/60 text-emerald-200"
+                          : "bg-amber-950/60 border-amber-700/60 text-amber-200"
+                      }`}
+                    >
+                      <span>{calendarSyncNotice.text}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCalendarSyncNotice(null)}
+                        className="opacity-70 hover:opacity-100 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
                   )}
 
                   {/* 3. Payment Composer */}

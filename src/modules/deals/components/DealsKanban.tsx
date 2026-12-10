@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { DealItem, StageWithDeals } from "../types";
 import { DealCard } from "./DealCard";
 import { moveDealStage } from "../actions";
@@ -34,6 +35,7 @@ export function DealsKanban({
   currencyRateRub = 5.2,
   isSearchActive = false,
 }: DealsKanbanProps) {
+  const router = useRouter();
   const [draggedDealId, setDraggedDealId] = useState<string | null>(null);
   const [activeStageId, setActiveStageId] = useState<string | null>(null);
   const [mobileStageFilter, setMobileStageFilter] = useState<string>("ALL");
@@ -63,6 +65,7 @@ export function DealsKanban({
     // Call server action to update stage
     await moveDealStage(dealId, targetStageId);
     setDraggedDealId(null);
+    router.refresh();
   };
 
   const activeMobileStage =

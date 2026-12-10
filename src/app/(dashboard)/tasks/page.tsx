@@ -5,6 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { TasksView } from "@/modules/tasks/components/TasksView";
 import { Role } from "@prisma/client";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export default async function TasksPage() {
   const session = await getServerSession(authOptions);
   if (!session?.user) {

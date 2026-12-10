@@ -7,6 +7,7 @@ import { MobileBottomNav } from "@/components/layout/MobileBottomNav";
 import { prisma } from "@/lib/prisma";
 import { TaskAlertsProvider } from "@/contexts/TaskAlertsContext";
 import { MobileNavProvider } from "@/contexts/MobileNavContext";
+import { LiveSyncProvider } from "@/components/providers/LiveSyncProvider";
 
 export default async function DashboardLayout({
   children,
@@ -24,6 +25,7 @@ export default async function DashboardLayout({
   return (
     <TaskAlertsProvider>
       <MobileNavProvider>
+        <LiveSyncProvider />
         <div className="min-h-screen bg-slate-100 flex overflow-x-hidden">
           {/* Responsive Sidebar (fixed on desktop, overlay drawer on mobile) */}
           <Sidebar />

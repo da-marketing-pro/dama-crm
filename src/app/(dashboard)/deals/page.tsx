@@ -7,6 +7,9 @@ import { PipelineWithStages } from "@/modules/deals/types";
 import { buildDealSourceOptions, resolveDealSource } from "@/lib/dealSource";
 import { Role } from "@prisma/client";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 function parseFieldOptions(raw: unknown): string[] {
   if (Array.isArray(raw)) {
     return raw.map((item) => String(item || "").trim()).filter(Boolean);

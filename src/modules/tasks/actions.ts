@@ -5,6 +5,7 @@ import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { parseClientDueDate } from "@/lib/utils";
+import { createGoogleCalendarEventForTask } from "@/lib/googleCalendarApi";
 
 async function getAuthUser() {
   const session = await getServerSession(authOptions);
@@ -23,6 +24,7 @@ export async function createTask(data: {
   dealId?: string;
   contactId?: string;
   assignedToId?: string;
+  syncToGoogleCalendar?: boolean;
 }) {
   try {
     const user = await getAuthUser();
@@ -54,13 +56,65 @@ export async function createTask(data: {
         assignedToId: data.assignedToId || user.id,
         createdById: user.id,
       },
+      include: {
+        deal: { select: { id: true, title: true } },
+        contact: { select: { id: true, name: true, phone: true, company: true } },
+      },
     });
+
+    let googleCalendarSynced = false;
+    let googleCalendarError: string | undefined;
+
+    if (data.syncToGoogleCalendar) {
+      const typeLabels: Record<string, string> = {
+        CALL: "Звонок",
+        MEETING: "Встреча",
+        OFFER: "Отправить КП",
+        PAYMENT: "Оплата",
+        MESSAGE: "Написать",
+      };
+      const typeLabel = typeLabels[task.taskType] || "Задача";
+      const clientLabel = task.contact?.name
+        ? `${task.contact.name}${task.contact.phone ? ` (${task.contact.phone})` : ""}`
+        : "";
+      const summary = `[${typeLabel}] ${task.title}${clientLabel ? ` — ${clientLabel}` : ""}`;
+
+      const descParts = [
+        task.deal ? `Сделка: ${task.deal.title}` : null,
+        task.contact?.name ? `Контакт: ${task.contact.name}` : null,
+        task.contact?.phone ? `Телефон: ${task.contact.phone}` : null,
+        task.contact?.company ? `Компания: ${task.contact.company}` : null,
+        task.description ? `Описание: ${task.description}` : null,
+        task.deal
+          ? `Открыть в CRM: https://crm.da-marketing.pro/deals?dealId=${task.deal.id}`
+          : "Открыть в CRM: https://crm.da-marketing.pro/tasks",
+      ].filter(Boolean);
+
+      const calRes = await createGoogleCalendarEventForTask({
+        summary,
+        description: descParts.join("\n"),
+        startDate: parsedDue,
+        durationMinutes: 30,
+        timeZone: "Asia/Almaty",
+      });
+
+      if (calRes.ok) {
+        googleCalendarSynced = true;
+      } else {
+        googleCalendarError = calRes.error;
+      }
+    }
 
     revalidatePath("/tasks");
     revalidatePath("/deals");
     revalidatePath("/contacts");
     revalidatePath("/");
-    return { success: true, taskId: task.id };
+    return {
+      success: true,
+      taskId: task.id,
+      googleCalendarSynced,
+      googleCalendarError,
+    };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : "Ошибка создания задачи";
     return { success: false, error: message };

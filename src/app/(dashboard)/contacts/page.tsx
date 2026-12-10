@@ -6,6 +6,9 @@ import { ContactsView } from "@/modules/contacts/components/ContactsView";
 import { ContactDetail, CustomFieldDef } from "@/modules/contacts/types";
 import { Role } from "@prisma/client";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export default async function ContactsPage({
   searchParams,
 }: {
