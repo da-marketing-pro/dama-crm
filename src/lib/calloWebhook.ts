@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { extractPhoneKeyAndRaw } from "@/lib/whatsappFilterUtils";
 import { sendPushToUser } from "@/lib/push";
+import { runCalloWhatsappAutoTrigger } from "@/lib/calloAutoTrigger";
 
 export interface CalloLastWebhookDebug {
   receivedAt: string;
@@ -738,6 +739,7 @@ export async function processCalloLeadWebhook(
 
   let dealId: string | null = null;
   let createdDeal = false;
+  let dealIsInUnsorted = false;
 
   if (targetPipeline && targetStage) {
     const existingOpenDeal = contact.deals.find(
@@ -756,6 +758,9 @@ export async function processCalloLeadWebhook(
             updatedAt: new Date(),
           },
         });
+        dealIsInUnsorted = true;
+      } else if (existingOpenDeal.stageId === targetStage.id) {
+        dealIsInUnsorted = true;
       }
     } else {
       const newDeal = await prisma.deal.create({
@@ -776,6 +781,7 @@ export async function processCalloLeadWebhook(
       });
       dealId = newDeal.id;
       createdDeal = true;
+      dealIsInUnsorted = true;
     }
   }
 
@@ -826,19 +832,51 @@ export async function processCalloLeadWebhook(
   safeRevalidate("/");
   safeRevalidate("/settings/whatsapp");
 
-  // Отправляем Web Push-уведомление ответственному менеджеру о новой заявке с автообзвона
-  const pushTargetUserId = contact.assignedToId || assignedUserId;
-  if (pushTargetUserId) {
-    void sendPushToUser(pushTargetUserId, {
-      title: createdDeal ? "Новая заявка (Автообзвон)" : "Повторный отклик (Автообзвон)",
-      body: clientName
-        ? `${clientName} (${cleanPhone}) — ${targetPipeline?.name || "Воронка"}`
-        : `Клиент ${cleanPhone} — ${targetPipeline?.name || "Воронка"}`,
-      url: dealId ? `/deals?dealId=${dealId}` : "/deals",
-      tag: `callo-lead-${dealId || contact.id}`,
-    }).catch((err) => {
-      console.error("[Callo WebPush Error]:", err);
-    });
+  // Автотриггер воронки автообзвона:
+  // если сделка на этапе «Неразобранные» — отправляем 3 шаблонных сообщения в WhatsApp,
+  // при успехе переводим на «Новый лид» и шлём Web Push; при неудаче — тег «нет Ватсапп» и оставляем в «Неразобранные».
+  let finalStageName = targetStage?.name;
+  const shouldRunAutoTrigger = Boolean(dealId && dealIsInUnsorted);
+
+  if (shouldRunAutoTrigger && dealId) {
+    if (options?.isTest) {
+      const triggerRes = await runCalloWhatsappAutoTrigger({
+        dealId,
+        contactId: contact.id,
+        phone: cleanPhone,
+        instanceId,
+        assignedUserId,
+      });
+      if (triggerRes.status === "sent_and_moved" && triggerRes.movedToStageName) {
+        finalStageName = triggerRes.movedToStageName;
+      }
+    } else {
+      // В продакшене выполняем асинхронно, чтобы Callo мгновенно получил 200 OK без таймаута
+      void runCalloWhatsappAutoTrigger({
+        dealId,
+        contactId: contact.id,
+        phone: cleanPhone,
+        instanceId,
+        assignedUserId,
+      }).catch((err) => {
+        console.error("[Callo AutoTrigger Async Error]:", err);
+      });
+    }
+  } else {
+    // Повторный отклик по сделке, которая уже находится в работе (вне «Неразобранные»)
+    const pushTargetUserId = contact.assignedToId || assignedUserId;
+    if (pushTargetUserId) {
+      void sendPushToUser(pushTargetUserId, {
+        title: "Повторный отклик (Автообзвон)",
+        body: clientName
+          ? `${clientName} (${cleanPhone}) — ${targetPipeline?.name || "Воронка"}`
+          : `Клиент ${cleanPhone} — ${targetPipeline?.name || "Воронка"}`,
+        url: dealId ? `/deals?dealId=${dealId}` : "/deals",
+        tag: `callo-lead-${dealId || contact.id}`,
+      }).catch((err) => {
+        console.error("[Callo WebPush Error]:", err);
+      });
+    }
   }
 
   return {
@@ -850,9 +888,9 @@ export async function processCalloLeadWebhook(
     createdDeal,
     phone: cleanPhone,
     pipelineName: targetPipeline?.name,
-    stageName: targetStage?.name,
+    stageName: finalStageName,
     message: createdDeal
-      ? `Лид успешно добавлен в CRM: ${cleanPhone} → «${targetPipeline?.name}» / «${targetStage?.name}»`
+      ? `Лид успешно добавлен в CRM: ${cleanPhone} → «${targetPipeline?.name}» / «${finalStageName}»`
       : `Лид обновлен в CRM: ${cleanPhone} в «${targetPipeline?.name || "CRM"}»`,
   };
 }

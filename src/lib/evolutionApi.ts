@@ -745,6 +745,50 @@ function parseMediaPayload(mediaUrl: string, fallbackMime: string): {
   };
 }
 
+export async function checkEvolutionWhatsappNumber(params: {
+  apiUrl: string;
+  apiKey: string;
+  instanceName: string;
+  phone: string;
+}): Promise<{ ok: boolean; exists: boolean | null; jid?: string; error?: string }> {
+  const number = formatNumberForEvolution(params.phone);
+  if (!number || number.length < 7) {
+    return { ok: true, exists: false, error: "Некорректный номер телефона" };
+  }
+
+  const encodedInstance = encodeURIComponent(params.instanceName);
+  const res = await evoFetch<unknown>(
+    params.apiUrl,
+    params.apiKey,
+    `/chat/whatsappNumbers/${encodedInstance}`,
+    {
+      method: "POST",
+      body: JSON.stringify({ numbers: [number] }),
+    }
+  );
+
+  if (!res.ok) {
+    return { ok: false, exists: null, error: res.error };
+  }
+
+  const list = Array.isArray(res.data)
+    ? res.data
+    : normalizeArrayPayload(res.data, ["data", "numbers", "result"]);
+
+  if (list.length > 0 && list[0] && typeof list[0] === "object") {
+    const first = list[0] as Record<string, unknown>;
+    if (typeof first.exists === "boolean") {
+      return {
+        ok: true,
+        exists: first.exists,
+        jid: typeof first.jid === "string" ? first.jid : undefined,
+      };
+    }
+  }
+
+  return { ok: true, exists: null };
+}
+
 export async function sendEvolutionMessage(params: {
   apiUrl: string;
   apiKey: string;
