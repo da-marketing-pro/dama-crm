@@ -7,7 +7,7 @@ import { CurrencyManager } from "@/modules/settings/components/CurrencyManager";
 import { PipelinePreview } from "@/modules/settings/components/PipelinePreview";
 import { TelegramManager } from "@/modules/settings/components/TelegramManager";
 import { PushNotificationsManager } from "@/modules/settings/components/PushNotificationsManager";
-import { Users, DollarSign, GitBranch, Settings as SettingsIcon, MessageCircle, ArrowRight } from "lucide-react";
+import { Users, DollarSign, GitBranch, Settings as SettingsIcon, MessageCircle, Target, ArrowRight } from "lucide-react";
 import Link from "next/link";
 
 export default async function SettingsPage() {
@@ -153,6 +153,31 @@ export default async function SettingsPage() {
           className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 shadow-xs"
         >
           <span>Настроить WhatsApp</span>
+          <ArrowRight className="w-3.5 h-3.5" />
+        </Link>
+      </section>
+
+      {/* 4.5. Lead Tracking & Routing by Codes (Target / Ads) */}
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
+            <Target className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-sm font-bold text-slate-900">
+              Отслеживание лидов по кодам (Таргет / Реклама)
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Распознавание кодов креативов в сообщениях WhatsApp (например, DENKAZ-1), направление в нужную воронку и автоматическое тегирование
+            </p>
+          </div>
+        </div>
+
+        <Link
+          href="/settings/lead-tracking"
+          className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 shadow-xs"
+        >
+          <span>Настроить коды</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
       </section>

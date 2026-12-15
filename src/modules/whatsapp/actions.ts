@@ -25,6 +25,12 @@ import {
 } from "@/lib/evolutionApi";
 import { extractContactPhones, normalizePhoneValue } from "@/lib/contactPhones";
 import {
+  matchWhatsappRoutingRule,
+  normalizeLeadRoutingRules,
+  WhatsappLeadRoutingRule,
+} from "@/lib/whatsappLeadRouting";
+import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
+import {
   DEFAULT_IGNORED_LABEL_NAMES,
   extractPhoneKeyAndRaw,
   LeadFilterMode,
@@ -698,6 +704,62 @@ export async function processIncomingWhatsappWebhook(payload: {
       };
     }
 
+    // 0B. Проверяем правила отслеживания рекламных лидов по коду в сообщении (например, DENKAZ-1 → Таргет Instagram)
+    let routingRules: WhatsappLeadRoutingRule[] = [];
+    if (!payload.fromMe && payload.textContent?.trim()) {
+      if (instance.leadRoutingRules === null) {
+        const seeded = await getOrSeedLeadRoutingRules();
+        routingRules = seeded.rules;
+      } else {
+        routingRules = normalizeLeadRoutingRules(instance.leadRoutingRules);
+      }
+    }
+
+    const matchedRouting =
+      !payload.fromMe && payload.textContent?.trim()
+        ? matchWhatsappRoutingRule(payload.textContent, routingRules)
+        : null;
+
+    let routingTarget: {
+      pipeline: { id: string; name: string };
+      stage: { id: string; name: string };
+      tag: string;
+      source: string;
+      code: string;
+      ruleId: string;
+      ruleName: string;
+    } | null = null;
+
+    if (matchedRouting) {
+      const targetPipe = await prisma.pipeline.findUnique({
+        where: { id: matchedRouting.rule.pipelineId },
+        include: { stages: { orderBy: { order: "asc" } } },
+      });
+      if (targetPipe && targetPipe.stages.length > 0) {
+        const chosenStage =
+          (matchedRouting.rule.stageId &&
+            targetPipe.stages.find((s) => s.id === matchedRouting.rule.stageId)) ||
+          targetPipe.stages.find((s) => s.type === StageType.OPEN) ||
+          targetPipe.stages[0];
+
+        routingTarget = {
+          pipeline: { id: targetPipe.id, name: targetPipe.name },
+          stage: { id: chosenStage.id, name: chosenStage.name },
+          tag: matchedRouting.resolvedTag,
+          source: matchedRouting.rule.source || targetPipe.name,
+          code: matchedRouting.matchedCode,
+          ruleId: matchedRouting.rule.id,
+          ruleName: matchedRouting.rule.name,
+        };
+      }
+    }
+
+    const mergeUniqueTag = (existing: string[] | null | undefined, tag: string): string[] => {
+      const base = Array.isArray(existing) ? existing.map((t) => t.trim()).filter(Boolean) : [];
+      if (base.some((t) => t.toLowerCase() === tag.toLowerCase())) return base;
+      return [...base, tag];
+    };
+
     // 1. Проверяем, существует ли контакт по ЛЮБОМУ из его номеров (основной phone, Номер Ватсапп и другие поля)
     let contact = await findContactByAnyPhone(payload.phone, payload.rawRemoteJid);
 
@@ -722,9 +784,9 @@ export async function processIncomingWhatsappWebhook(payload: {
         };
       }
 
-      // Фильтр Варианта 4: незнакомые номера создают лид только с рекламы / ключевых слов
+      // Фильтр Варианта 4: незнакомые номера создают лид только с рекламы / ключевых слов (или по коду отслеживания!)
       const filterMode = normalizeLeadFilterMode(instance.leadFilterMode);
-      if (filterMode === "ONLY_ADS_OR_KEYWORDS") {
+      if (filterMode === "ONLY_ADS_OR_KEYWORDS" && !routingTarget) {
         const keywords = normalizeJsonStringArray(instance.leadKeywords);
         const keywordMatched = matchesLeadKeywords(payload.textContent, keywords);
         if (!payload.isFromAd && !keywordMatched) {
@@ -736,25 +798,31 @@ export async function processIncomingWhatsappWebhook(payload: {
         }
       }
 
-      const autoLeadSource = detectWhatsappLeadSource({
-        isFromAd: payload.isFromAd,
-        adSourceApp: payload.adSourceApp,
-        adTitle: payload.adTitle,
-        adBody: payload.adBody,
-        adSourceUrl: payload.adSourceUrl,
-        textContent: payload.textContent,
-      });
+      const autoLeadSource =
+        routingTarget?.source ||
+        detectWhatsappLeadSource({
+          isFromAd: payload.isFromAd,
+          adSourceApp: payload.adSourceApp,
+          adTitle: payload.adTitle,
+          adBody: payload.adBody,
+          adSourceUrl: payload.adSourceUrl,
+          textContent: payload.textContent,
+        });
 
       isNewContact = true;
+      const initialTags = routingTarget ? [routingTarget.tag] : [];
       // Создаем новый контакт
       contact = await prisma.contact.create({
         data: {
           name: payload.senderName || `Лид WhatsApp (${cleanPhone})`,
           phone: cleanPhone,
-          company: "WhatsApp Лид",
+          company: routingTarget ? routingTarget.source : "WhatsApp Лид",
           assignedToId: assignedUserId,
+          tags: initialTags,
           customFields: {
+            ...(routingTarget ? { Статус: "Лид", "Тип клиента": "Лид", Источник: autoLeadSource } : {}),
             "Источник лида": autoLeadSource,
+            ...(initialTags.length > 0 ? { tags: initialTags } : {}),
           },
         },
         include: {
@@ -764,24 +832,31 @@ export async function processIncomingWhatsappWebhook(payload: {
         },
       });
 
-      // Направляем новый входящий контакт в воронку «WhatsApp входящие»
-      const incomingTarget = await findWhatsappIncomingPipeline();
+      // Если сработал код отслеживания — направляем в целевую воронку (напр. «Таргет Instagram»),
+      // иначе — по прежней логике в «WhatsApp входящие»
+      const incomingTarget = routingTarget
+        ? { pipeline: routingTarget.pipeline, stage: routingTarget.stage }
+        : await findWhatsappIncomingPipeline();
 
       if (incomingTarget) {
         const { pipeline: targetPipeline, stage: firstStage } = incomingTarget;
 
-        // Создаем новую сделку на первом этапе воронки «WhatsApp входящие»
         const newDeal = await prisma.deal.create({
           data: {
-            title: `Лид из WhatsApp: ${contact.name}`,
+            title: routingTarget
+              ? `${routingTarget.source}: ${contact.name}`
+              : `Лид из WhatsApp: ${contact.name}`,
             contactId: contact.id,
             pipelineId: targetPipeline.id,
             stageId: firstStage.id,
             assignedToId: assignedUserId,
             totalBudget: 0,
             currency: "KZT",
+            tags: initialTags,
             customFields: {
               source: autoLeadSource,
+              ...(initialTags.length > 0 ? { tags: initialTags } : {}),
+              ...(routingTarget ? { trackingCode: routingTarget.code } : {}),
             },
           },
         });
@@ -790,18 +865,104 @@ export async function processIncomingWhatsappWebhook(payload: {
 
         // Фиксируем запись в таймлайне
         if (assignedUserId) {
-          const sourceTag = ` Источник: ${autoLeadSource}.`;
+          const noteContent = routingTarget
+            ? `🎯 Распознан код рекламы «${routingTarget.code}» (правило «${routingTarget.ruleName}»): создан контакт и сделка «${newDeal.title}» в воронке «${targetPipeline.name}» (этап «${firstStage.name}»), тег #${routingTarget.tag}.`
+            : `Автоматически создан новый контакт и сделка «${newDeal.title}» в воронке «${targetPipeline.name}» (этап «${firstStage.name}») из входящего сообщения WhatsApp. Источник: ${autoLeadSource}.`;
           await prisma.contactNote.create({
             data: {
               contactId: contact.id,
               authorId: assignedUserId,
-              content: `Автоматически создан новый контакт и сделка «${newDeal.title}» в воронке «${targetPipeline.name}» (этап «${firstStage.name}») из входящего сообщения WhatsApp.${sourceTag}`,
+              content: noteContent,
             },
           });
         }
       }
+    } else if (routingTarget) {
+      // Существующий контакт написал сообщение с рекламным кодом (например, DENKAZ-1):
+      // добавляем тег креатива контакту и направляем в целевую воронку правила
+      const existingCf =
+        contact.customFields &&
+        typeof contact.customFields === "object" &&
+        !Array.isArray(contact.customFields)
+          ? { ...(contact.customFields as Record<string, unknown>) }
+          : {};
+      const nextContactTags = mergeUniqueTag(
+        contact.tags?.length ? contact.tags : (existingCf.tags as string[] | undefined),
+        routingTarget.tag
+      );
+      if (!existingCf["Статус"]) existingCf["Статус"] = "Лид";
+      if (!existingCf["Источник"]) existingCf["Источник"] = routingTarget.source;
+      existingCf.tags = nextContactTags;
+
+      await prisma.contact.update({
+        where: { id: contact.id },
+        data: {
+          tags: nextContactTags,
+          customFields: existingCf as Prisma.InputJsonValue,
+        },
+      });
+
+      const existingOpenInTarget = contact.deals.find(
+        (d) => d.pipelineId === routingTarget!.pipeline.id && d.stage.type === StageType.OPEN
+      );
+
+      if (existingOpenInTarget) {
+        dealId = existingOpenInTarget.id;
+        const dealCf =
+          existingOpenInTarget.customFields &&
+          typeof existingOpenInTarget.customFields === "object" &&
+          !Array.isArray(existingOpenInTarget.customFields)
+            ? { ...(existingOpenInTarget.customFields as Record<string, unknown>) }
+            : {};
+        const nextDealTags = mergeUniqueTag(
+          existingOpenInTarget.tags?.length
+            ? existingOpenInTarget.tags
+            : (dealCf.tags as string[] | undefined),
+          routingTarget.tag
+        );
+        dealCf.tags = nextDealTags;
+        dealCf.trackingCode = routingTarget.code;
+
+        await prisma.deal.update({
+          where: { id: existingOpenInTarget.id },
+          data: {
+            tags: nextDealTags,
+            customFields: dealCf as Prisma.InputJsonValue,
+          },
+        });
+      } else {
+        const newDeal = await prisma.deal.create({
+          data: {
+            title: `${routingTarget.source}: ${contact.name}`,
+            contactId: contact.id,
+            pipelineId: routingTarget.pipeline.id,
+            stageId: routingTarget.stage.id,
+            assignedToId: contact.assignedToId || assignedUserId,
+            totalBudget: 0,
+            currency: "KZT",
+            tags: [routingTarget.tag],
+            customFields: {
+              source: routingTarget.source,
+              tags: [routingTarget.tag],
+              trackingCode: routingTarget.code,
+            },
+          },
+        });
+        dealId = newDeal.id;
+        createdIncomingDeal = true;
+      }
+
+      if (contact.assignedToId || assignedUserId) {
+        await prisma.contactNote.create({
+          data: {
+            contactId: contact.id,
+            authorId: (contact.assignedToId || assignedUserId)!,
+            content: `🎯 Распознан код рекламы «${routingTarget.code}» (правило «${routingTarget.ruleName}»): направлено в воронку «${routingTarget.pipeline.name}» (этап «${routingTarget.stage.name}»), добавлен тег #${routingTarget.tag}.`,
+          },
+        });
+      }
     } else {
-      // Контакт уже существует в CRM:
+      // Контакт уже существует в CRM (без рекламного кода — прежняя логика без изменений):
       // проверяем, определён ли он как Клиент или Лид по статусу в карточке контакта
       const isClassified = isContactClassifiedAsClientOrLead(contact.customFields);
       const openDeal = contact.deals.find((d) => d.stage.type === StageType.OPEN);
@@ -853,6 +1014,21 @@ export async function processIncomingWhatsappWebhook(payload: {
       } else if (contact.deals.length > 0) {
         dealId = contact.deals[0].id;
       }
+    }
+
+    // Обновляем статистику срабатываний правила отслеживания
+    if (routingTarget && routingRules.length > 0) {
+      const nextRules = routingRules.map((r) =>
+        r.id === routingTarget!.ruleId
+          ? { ...r, hitsCount: (r.hitsCount || 0) + 1, lastHitAt: new Date().toISOString() }
+          : r
+      );
+      await prisma.whatsappInstance
+        .update({
+          where: { id: instanceId },
+          data: { leadRoutingRules: nextRules as unknown as Prisma.InputJsonValue },
+        })
+        .catch(() => {});
     }
 
     const msgType = payload.messageType || WhatsappMessageType.TEXT;
