@@ -4,9 +4,10 @@ import { useState, useEffect } from "react";
 import { ContactDetail, CustomFieldDef } from "../types";
 import { ContactsTable } from "./ContactsTable";
 import { CreateContactModal } from "./CreateContactModal";
+import { ExportContactsModal } from "./ExportContactsModal";
 import { ContactDrawer } from "./ContactDrawer";
 import { useRouter } from "next/navigation";
-import { Users, UserPlus, CreditCard, ShieldAlert } from "lucide-react";
+import { Users, UserPlus, Download, ShieldAlert } from "lucide-react";
 import { formatCurrency } from "@/lib/utils";
 
 interface PipelineInfo {
@@ -45,6 +46,7 @@ export function ContactsView({
     return contacts.find((c) => c.id === initialSelectedContactId) || null;
   });
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
 
   useEffect(() => {
     if (!initialSelectedContactId) return;
@@ -107,8 +109,18 @@ export function ContactsView({
           </div>
 
           <button
+            type="button"
+            onClick={() => setIsExportModalOpen(true)}
+            className="min-h-[44px] md:min-h-0 px-3.5 py-2 bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 rounded-xl text-xs font-semibold flex items-center gap-2 shadow-xs transition-all cursor-pointer"
+            title="Выгрузить контакты в Excel или CSV"
+          >
+            <Download className="w-4 h-4 text-emerald-600" />
+            <span>Экспорт</span>
+          </button>
+
+          <button
             onClick={() => setIsCreateModalOpen(true)}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all cursor-pointer"
+            className="min-h-[44px] md:min-h-0 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold flex items-center gap-2 shadow-md shadow-blue-500/20 transition-all cursor-pointer"
           >
             <UserPlus className="w-4 h-4" />
             <span>+ Добавить контакт</span>
@@ -142,6 +154,17 @@ export function ContactsView({
         currentUserId={currentUserId}
         customFieldDefs={customFieldDefs}
         onCreated={handleContactCreated}
+      />
+
+      {/* Export Contacts Modal (Excel / CSV with amoCRM-style filters) */}
+      <ExportContactsModal
+        isOpen={isExportModalOpen}
+        onClose={() => setIsExportModalOpen(false)}
+        contacts={contacts}
+        users={users}
+        customFieldDefs={customFieldDefs}
+        pipelines={pipelines}
+        isAdmin={isAdmin}
       />
 
       {/* Contact Drawer (Sliding Card) */}
