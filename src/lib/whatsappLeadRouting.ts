@@ -26,13 +26,42 @@ function escapeRegExp(str: string): string {
 }
 
 /**
+ * Checks whether leadRoutingRules has already been initialized (either non-empty array or { initialized: true, rules: [...] }).
+ */
+export function isLeadRoutingInitialized(raw: unknown): boolean {
+  if (Array.isArray(raw)) {
+    return raw.length > 0;
+  }
+  if (raw && typeof raw === "object") {
+    const obj = raw as Record<string, unknown>;
+    if (obj.initialized === true) return true;
+    if (Array.isArray(obj.rules) && obj.rules.length > 0) return true;
+  }
+  return false;
+}
+
+export function wrapLeadRoutingRules(rules: WhatsappLeadRoutingRule[]): {
+  initialized: true;
+  rules: WhatsappLeadRoutingRule[];
+} {
+  return { initialized: true, rules };
+}
+
+/**
  * Safely normalizes raw JSON from WhatsappInstance.leadRoutingRules.
+ * Supports both legacy array `[...]` and wrapped `{ initialized: true, rules: [...] }`.
  */
 export function normalizeLeadRoutingRules(raw: unknown): WhatsappLeadRoutingRule[] {
-  if (!Array.isArray(raw)) return [];
+  const list = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === "object" && Array.isArray((raw as Record<string, unknown>).rules)
+    ? ((raw as Record<string, unknown>).rules as unknown[])
+    : [];
+
+  if (list.length === 0) return [];
   const rules: WhatsappLeadRoutingRule[] = [];
 
-  for (const item of raw) {
+  for (const item of list) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const obj = item as Record<string, unknown>;
     const id = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : "";
@@ -69,8 +98,14 @@ export function normalizeLeadRoutingRules(raw: unknown): WhatsappLeadRoutingRule
   return rules;
 }
 
+function normalizeDashesAndSpaces(str: string): string {
+  return str
+    .replace(/[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]/g, "-")
+    .replace(/[\u00A0\u200B-\u200D\uFEFF]/g, " ");
+}
+
 /**
- * Matches an incoming WhatsApp message text against active lead routing rules.
+ * Matches an incoming WhatsApp message text (and optional Meta Ads metadata) against active lead routing rules.
  * Priority: EXACT_CODE rules first (so DENKAZ-1 wins over DENKAZ-*), then PREFIX_WILDCARD.
  * Boundary-safe so DENKAZ-1 never falsely matches DENKAZ-10.
  */
@@ -78,7 +113,7 @@ export function matchWhatsappRoutingRule(
   textContent: string | null | undefined,
   rules: WhatsappLeadRoutingRule[]
 ): MatchedLeadRoutingResult | null {
-  const text = (textContent || "").trim();
+  const text = normalizeDashesAndSpaces((textContent || "").trim());
   if (!text || rules.length === 0) return null;
 
   const activeRules = rules.filter((r) => r.isActive && r.code.trim().length > 0);
@@ -93,7 +128,7 @@ export function matchWhatsappRoutingRule(
   });
 
   for (const rule of sorted) {
-    const rawCode = rule.code.trim();
+    const rawCode = normalizeDashesAndSpaces(rule.code.trim());
 
     if (rule.matchMode === "PREFIX_WILDCARD" || rawCode.endsWith("*")) {
       const prefix = rawCode.replace(/\*+$/, "").trim();

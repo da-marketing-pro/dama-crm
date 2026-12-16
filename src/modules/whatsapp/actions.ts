@@ -25,9 +25,11 @@ import {
 } from "@/lib/evolutionApi";
 import { extractContactPhones, normalizePhoneValue } from "@/lib/contactPhones";
 import {
+  isLeadRoutingInitialized,
   matchWhatsappRoutingRule,
   normalizeLeadRoutingRules,
   WhatsappLeadRoutingRule,
+  wrapLeadRoutingRules,
 } from "@/lib/whatsappLeadRouting";
 import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
 import {
@@ -705,9 +707,18 @@ export async function processIncomingWhatsappWebhook(payload: {
     }
 
     // 0B. Проверяем правила отслеживания рекламных лидов по коду в сообщении (например, DENKAZ-1 → Таргет Instagram)
+    const combinedTrackingText = [
+      payload.textContent,
+      payload.adTitle,
+      payload.adBody,
+      payload.adSourceUrl,
+    ]
+      .filter((s): s is string => typeof s === "string" && s.trim().length > 0)
+      .join("\n");
+
     let routingRules: WhatsappLeadRoutingRule[] = [];
-    if (!payload.fromMe && payload.textContent?.trim()) {
-      if (instance.leadRoutingRules === null) {
+    if (!payload.fromMe && combinedTrackingText) {
+      if (!isLeadRoutingInitialized(instance.leadRoutingRules)) {
         const seeded = await getOrSeedLeadRoutingRules();
         routingRules = seeded.rules;
       } else {
@@ -716,8 +727,8 @@ export async function processIncomingWhatsappWebhook(payload: {
     }
 
     const matchedRouting =
-      !payload.fromMe && payload.textContent?.trim()
-        ? matchWhatsappRoutingRule(payload.textContent, routingRules)
+      !payload.fromMe && combinedTrackingText
+        ? matchWhatsappRoutingRule(combinedTrackingText, routingRules)
         : null;
 
     let routingTarget: {
@@ -1026,7 +1037,7 @@ export async function processIncomingWhatsappWebhook(payload: {
       await prisma.whatsappInstance
         .update({
           where: { id: instanceId },
-          data: { leadRoutingRules: nextRules as unknown as Prisma.InputJsonValue },
+          data: { leadRoutingRules: wrapLeadRoutingRules(nextRules) as unknown as Prisma.InputJsonValue },
         })
         .catch(() => {});
     }

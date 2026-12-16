@@ -7,9 +7,11 @@ import { prisma } from "@/lib/prisma";
 import { Prisma, Role, StageType } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import {
+  isLeadRoutingInitialized,
   LeadRoutingMatchMode,
   normalizeLeadRoutingRules,
   WhatsappLeadRoutingRule,
+  wrapLeadRoutingRules,
 } from "@/lib/whatsappLeadRouting";
 
 async function requireAdmin() {
@@ -56,8 +58,9 @@ export async function getOrSeedLeadRoutingRules(): Promise<{
 
   let rules = normalizeLeadRoutingRules(instance.leadRoutingRules);
 
-  // Seed initial DENKAZ-1 rule for "Таргет Instagram" if never configured yet
-  if (rules.length === 0 && instance.leadRoutingRules === null) {
+  // Seed initial DENKAZ-1 rule for "Таргет Instagram" if never initialized yet
+  // (Note: Prisma @default("[]") makes existing rows `[]`, not `null`, so we check isLeadRoutingInitialized)
+  if (!isLeadRoutingInitialized(instance.leadRoutingRules)) {
     const targetInstagramPipeline = pipelines.find((p) => {
       const lower = p.name.trim().toLowerCase();
       return lower.includes("таргет") && lower.includes("instagram");
@@ -87,7 +90,7 @@ export async function getOrSeedLeadRoutingRules(): Promise<{
       await prisma.whatsappInstance.update({
         where: { id: instance.id },
         data: {
-          leadRoutingRules: rules as unknown as Prisma.InputJsonValue,
+          leadRoutingRules: wrapLeadRoutingRules(rules) as unknown as Prisma.InputJsonValue,
         },
       });
     }
@@ -183,7 +186,7 @@ export async function saveLeadRoutingRuleAction(data: {
     await prisma.whatsappInstance.update({
       where: { id: instance.id },
       data: {
-        leadRoutingRules: updatedRules as unknown as Prisma.InputJsonValue,
+        leadRoutingRules: wrapLeadRoutingRules(updatedRules) as unknown as Prisma.InputJsonValue,
       },
     });
 
@@ -211,7 +214,7 @@ export async function toggleLeadRoutingRuleAction(ruleId: string, isActive: bool
     await prisma.whatsappInstance.update({
       where: { id: instance.id },
       data: {
-        leadRoutingRules: updatedRules as unknown as Prisma.InputJsonValue,
+        leadRoutingRules: wrapLeadRoutingRules(updatedRules) as unknown as Prisma.InputJsonValue,
       },
     });
 
@@ -235,7 +238,7 @@ export async function deleteLeadRoutingRuleAction(ruleId: string) {
     await prisma.whatsappInstance.update({
       where: { id: instance.id },
       data: {
-        leadRoutingRules: updatedRules as unknown as Prisma.InputJsonValue,
+        leadRoutingRules: wrapLeadRoutingRules(updatedRules) as unknown as Prisma.InputJsonValue,
       },
     });
 
