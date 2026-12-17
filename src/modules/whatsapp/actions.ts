@@ -33,6 +33,10 @@ import {
 } from "@/lib/whatsappLeadRouting";
 import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
 import {
+  isTargetInstagramPipelineName,
+  scheduleTargetInstagramAutoReply,
+} from "@/lib/targetInstagramAutoTrigger";
+import {
   DEFAULT_IGNORED_LABEL_NAMES,
   extractPhoneKeyAndRaw,
   LeadFilterMode,
@@ -1141,6 +1145,28 @@ export async function processIncomingWhatsappWebhook(payload: {
           console.error("[WhatsApp WebPush Error]:", err);
         });
       }
+    }
+
+    // 5. Автотриггер для воронки «Таргет Instagram»:
+    // в течение 30 секунд (через 18 сек) после появления нового лида по коду в WhatsApp
+    // отправляем вопрос о созвоне на диагностику (лид остаётся на первом этапе).
+    if (
+      !isFromMe &&
+      routingTarget &&
+      createdIncomingDeal &&
+      dealId &&
+      isTargetInstagramPipelineName(routingTarget.pipeline.name)
+    ) {
+      void scheduleTargetInstagramAutoReply({
+        dealId,
+        contactId: contact.id,
+        phone: cleanPhone,
+        instanceId,
+        assignedUserId: contact.assignedToId || assignedUserId,
+        pipelineName: routingTarget.pipeline.name,
+      }).catch((err) => {
+        console.error("[Target Instagram AutoReply Async Error]:", err);
+      });
     }
 
     revalidatePath("/whatsapp");
