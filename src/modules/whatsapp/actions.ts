@@ -32,10 +32,7 @@ import {
   wrapLeadRoutingRules,
 } from "@/lib/whatsappLeadRouting";
 import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
-import {
-  isTargetInstagramPipelineName,
-  scheduleTargetInstagramAutoReply,
-} from "@/lib/targetInstagramAutoTrigger";
+import { dispatchPipelineTriggers } from "@/lib/pipelineTriggersEngine";
 import {
   DEFAULT_IGNORED_LABEL_NAMES,
   extractPhoneKeyAndRaw,
@@ -1147,26 +1144,31 @@ export async function processIncomingWhatsappWebhook(payload: {
       }
     }
 
-    // 5. Автотриггер для воронки «Таргет Instagram»:
-    // в течение 30 секунд (через 18 сек) после появления нового лида по коду в WhatsApp
-    // отправляем вопрос о созвоне на диагностику (лид остаётся на первом этапе).
-    if (
-      !isFromMe &&
-      routingTarget &&
-      createdIncomingDeal &&
-      dealId &&
-      isTargetInstagramPipelineName(routingTarget.pipeline.name)
-    ) {
-      void scheduleTargetInstagramAutoReply({
-        dealId,
-        contactId: contact.id,
-        phone: cleanPhone,
-        instanceId,
-        assignedUserId: contact.assignedToId || assignedUserId,
-        pipelineName: routingTarget.pipeline.name,
-      }).catch((err) => {
-        console.error("[Target Instagram AutoReply Async Error]:", err);
-      });
+    // 5. Универсальные автотриггеры воронок (настраиваются в Настройки → Автотриггеры воронок):
+    // в том числе автоответ в воронке «Таргет Instagram» через 18 сек после появления нового лида по коду.
+    if (!isFromMe && createdIncomingDeal && dealId) {
+      const createdDealMeta = routingTarget
+        ? { pipelineId: routingTarget.pipeline.id, stageId: routingTarget.stage.id }
+        : await prisma.deal.findUnique({
+            where: { id: dealId },
+            select: { pipelineId: true, stageId: true },
+          });
+
+      if (createdDealMeta) {
+        void dispatchPipelineTriggers({
+          pipelineId: createdDealMeta.pipelineId,
+          stageId: createdDealMeta.stageId,
+          dealId,
+          contactId: contact.id,
+          phone: cleanPhone,
+          assignedUserId: contact.assignedToId || assignedUserId,
+          eventType: "ON_DEAL_CREATED",
+          source: routingTarget ? "WHATSAPP_CODE" : "WHATSAPP_ANY",
+          awaitCompletion: false,
+        }).catch((err) => {
+          console.error("[WhatsApp PipelineTriggers Error]:", err);
+        });
+      }
     }
 
     revalidatePath("/whatsapp");

@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { extractPhoneKeyAndRaw } from "@/lib/whatsappFilterUtils";
 import { sendPushToUser } from "@/lib/push";
-import { runCalloWhatsappAutoTrigger } from "@/lib/calloAutoTrigger";
+import { dispatchPipelineTriggers } from "@/lib/pipelineTriggersEngine";
 
 export interface CalloLastWebhookDebug {
   receivedAt: string;
@@ -832,35 +832,31 @@ export async function processCalloLeadWebhook(
   safeRevalidate("/");
   safeRevalidate("/settings/whatsapp");
 
-  // Автотриггер воронки автообзвона:
-  // если сделка на этапе «Неразобранные» — отправляем 3 шаблонных сообщения в WhatsApp,
-  // при успехе переводим на «Новый лид» и шлём Web Push; при неудаче — тег «нет Ватсапп» и оставляем в «Неразобранные».
+  // Автотриггеры воронки автообзвона (настраиваются в Настройки → Автотриггеры воронок):
   let finalStageName = targetStage?.name;
-  const shouldRunAutoTrigger = Boolean(dealId && dealIsInUnsorted);
+  const shouldRunAutoTrigger = Boolean(dealId && dealIsInUnsorted && targetPipeline && targetStage);
 
-  if (shouldRunAutoTrigger && dealId) {
+  if (shouldRunAutoTrigger && dealId && targetPipeline && targetStage) {
+    await dispatchPipelineTriggers({
+      pipelineId: targetPipeline.id,
+      stageId: targetStage.id,
+      dealId,
+      contactId: contact.id,
+      phone: cleanPhone,
+      assignedUserId,
+      eventType: "ON_DEAL_CREATED",
+      source: "CALLO",
+      awaitCompletion: Boolean(options?.isTest),
+    });
+
     if (options?.isTest) {
-      const triggerRes = await runCalloWhatsappAutoTrigger({
-        dealId,
-        contactId: contact.id,
-        phone: cleanPhone,
-        instanceId,
-        assignedUserId,
+      const refreshedDeal = await prisma.deal.findUnique({
+        where: { id: dealId },
+        include: { stage: { select: { name: true } } },
       });
-      if (triggerRes.status === "sent_and_moved" && triggerRes.movedToStageName) {
-        finalStageName = triggerRes.movedToStageName;
+      if (refreshedDeal?.stage?.name) {
+        finalStageName = refreshedDeal.stage.name;
       }
-    } else {
-      // В продакшене выполняем асинхронно, чтобы Callo мгновенно получил 200 OK без таймаута
-      void runCalloWhatsappAutoTrigger({
-        dealId,
-        contactId: contact.id,
-        phone: cleanPhone,
-        instanceId,
-        assignedUserId,
-      }).catch((err) => {
-        console.error("[Callo AutoTrigger Async Error]:", err);
-      });
     }
   } else {
     // Повторный отклик по сделке, которая уже находится в работе (вне «Неразобранные»)

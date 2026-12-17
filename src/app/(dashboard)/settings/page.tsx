@@ -1,4 +1,5 @@
 import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { EmployeeManager } from "@/modules/settings/components/EmployeeManager";
@@ -7,15 +8,58 @@ import { CurrencyManager } from "@/modules/settings/components/CurrencyManager";
 import { PipelinePreview } from "@/modules/settings/components/PipelinePreview";
 import { TelegramManager } from "@/modules/settings/components/TelegramManager";
 import { PushNotificationsManager } from "@/modules/settings/components/PushNotificationsManager";
-import { Users, DollarSign, GitBranch, Settings as SettingsIcon, MessageCircle, Target, ArrowRight } from "lucide-react";
+import { getOrSeedPipelineTriggers } from "@/modules/settings/pipelineTriggerActions";
+import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
+import {
+  Users,
+  DollarSign,
+  GitBranch,
+  Settings as SettingsIcon,
+  MessageCircle,
+  Target,
+  Zap,
+  Bell,
+  ShieldCheck,
+  Send,
+  ChevronRight,
+  ArrowLeft,
+} from "lucide-react";
 import Link from "next/link";
 
-export default async function SettingsPage() {
-  const session = await getServerSession(authOptions);
-  const user = session?.user;
-  const isAdmin = user?.role === "ADMIN";
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
-  const [employees, currencySetting, pipelines, smtpSetting, userPushCount] = await Promise.all([
+type SettingsSection =
+  | "push"
+  | "employees"
+  | "security"
+  | "currencies"
+  | "pipelines"
+  | "telegram";
+
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams?: { section?: string };
+}) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
+    redirect("/login");
+  }
+
+  const user = session.user;
+  const isAdmin = user.role === "ADMIN";
+  const activeSection = (searchParams?.section || "") as SettingsSection | "";
+
+  const [
+    employees,
+    currencySetting,
+    pipelines,
+    smtpSetting,
+    userPushCount,
+    triggersData,
+    routingData,
+  ] = await Promise.all([
     prisma.user.findMany({
       orderBy: { createdAt: "asc" },
       select: {
@@ -47,6 +91,8 @@ export default async function SettingsPage() {
     user?.id
       ? prisma.pushSubscription.count({ where: { userId: user.id } })
       : Promise.resolve(0),
+    getOrSeedPipelineTriggers().catch(() => ({ instanceId: "", triggers: [] })),
+    getOrSeedLeadRoutingRules().catch(() => ({ instanceId: "", whatsappPhone: null, rules: [] })),
   ]);
 
   const currentAdmin = isAdmin ? employees.find((e) => e.id === user?.id) : undefined;
@@ -66,128 +112,264 @@ export default async function SettingsPage() {
     process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS
   );
 
-  return (
-    <div className="space-y-6 max-w-6xl mx-auto">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
-              <SettingsIcon className="w-4 h-4" />
-            </div>
-            <h1 className="text-xl font-bold text-slate-900">Настройки системы</h1>
-          </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Управление корпоративной командой (до 10 сотрудников), курсами валют и воронками продаж
-          </p>
-        </div>
+  // ================= SUB-SECTION VIEW (when user clicked a menu item) =================
+  if (
+    activeSection &&
+    ["push", "employees", "security", "currencies", "pipelines", "telegram"].includes(
+      activeSection
+    )
+  ) {
+    const sectionTitles: Record<SettingsSection, string> = {
+      push: "Push-уведомления на смартфоне",
+      employees: "Сотрудники и права доступа",
+      security: "Безопасность и восстановление пароля",
+      currencies: "Валюты и обменные курсы",
+      pipelines: "Воронки и этапы продаж",
+      telegram: "Telegram-бот и уведомления",
+    };
 
-        <div className="flex items-center gap-2">
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-semibold ${
-              isAdmin
-                ? "bg-amber-100 text-amber-800 border border-amber-300"
-                : "bg-slate-100 text-slate-600 border border-slate-300"
-            }`}
+    return (
+      <div className="space-y-5 max-w-5xl mx-auto">
+        <div className="space-y-1.5 pb-3 border-b border-slate-200">
+          <Link
+            href="/settings"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-blue-600 transition-colors"
           >
-            {isAdmin ? "Полный доступ (Администратор)" : "Ограниченный режим (Менеджер)"}
-          </span>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Назад в Настройки</span>
+          </Link>
+          <h1 className="text-xl font-bold text-slate-900">
+            {sectionTitles[activeSection as SettingsSection]}
+          </h1>
         </div>
-      </div>
 
-      {/* 0. Mobile Push Notifications (available to all users) */}
-      <section>
-        <PushNotificationsManager
-          initialSubscriptionCount={userPushCount}
-          vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ""}
-        />
-      </section>
+        {activeSection === "push" && (
+          <PushNotificationsManager
+            initialSubscriptionCount={userPushCount}
+            vapidPublicKey={process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY || ""}
+          />
+        )}
 
-      {/* 1. Employee Management Section */}
-      <section>
-        <EmployeeManager
-          employees={employees}
-          currentUserId={user?.id || ""}
-          isAdmin={isAdmin}
-        />
-      </section>
+        {activeSection === "employees" && (
+          <EmployeeManager
+            employees={employees}
+            currentUserId={user?.id || ""}
+            isAdmin={isAdmin}
+          />
+        )}
 
-      {/* 1.5. Admin Account Security & Password Recovery */}
-      {isAdmin && (
-        <section>
+        {activeSection === "security" && isAdmin && (
           <SecurityRecoveryCard
             adminLoginEmail={currentAdmin?.email ?? user?.email ?? ""}
             adminRecoveryEmail={currentAdmin?.recoveryEmail ?? null}
             smtpSettings={sanitizedSmtp}
             envSmtpConfigured={envSmtpConfigured}
           />
-        </section>
-      )}
+        )}
 
-      {/* 2. Currency Management Section */}
-      <section>
-        <CurrencyManager settings={currencySetting} isAdmin={isAdmin} />
-      </section>
+        {activeSection === "currencies" && (
+          <CurrencyManager settings={currencySetting} isAdmin={isAdmin} />
+        )}
 
-      {/* 3. Pipeline Configuration Preview */}
-      <section>
-        <PipelinePreview pipelines={pipelines} isAdmin={isAdmin} />
-      </section>
+        {activeSection === "pipelines" && (
+          <PipelinePreview pipelines={pipelines} isAdmin={isAdmin} />
+        )}
 
-      {/* 4. WhatsApp Integration Section */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-            <MessageCircle className="w-5 h-5" />
+        {activeSection === "telegram" && isAdmin && <TelegramManager />}
+      </div>
+    );
+  }
+
+  // ================= MAIN SETTINGS MENU =================
+  const activeTriggersCount = triggersData.triggers.filter((t) => t.isActive).length;
+  const activeRulesCount = routingData.rules.filter((r) => r.isActive).length;
+
+  const automationItems = [
+    {
+      href: "/settings/triggers",
+      title: "Автотриггеры в воронках",
+      description:
+        "Цифровая воронка (модель amoCRM): автосообщения WhatsApp, перевод этапов, теги, задачи и Push",
+      icon: Zap,
+      iconBg: "bg-amber-100 text-amber-700",
+      badge: `${activeTriggersCount} активн.`,
+      badgeStyle: "bg-amber-50 text-amber-800 border-amber-200",
+    },
+    {
+      href: "/settings/lead-tracking",
+      title: "Отслеживание лидов по кодам",
+      description:
+        "Коды рекламных креативов в WhatsApp (DENKAZ-1 и др.), направление в нужную воронку и тегирование",
+      icon: Target,
+      iconBg: "bg-purple-100 text-purple-700",
+      badge: `${activeRulesCount} правил`,
+      badgeStyle: "bg-purple-50 text-purple-800 border-purple-200",
+    },
+    {
+      href: "/settings/whatsapp",
+      title: "Интеграция с WhatsApp и Callo",
+      description:
+        "Подключение QR-кода, Evolution API, стоп-лист номеров, быстрые шаблоны и вебхук автообзвона",
+      icon: MessageCircle,
+      iconBg: "bg-emerald-100 text-emerald-700",
+      badge: "Шлюз",
+      badgeStyle: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    },
+    ...(isAdmin
+      ? [
+          {
+            href: "/settings?section=telegram",
+            title: "Telegram-бот и дайджесты",
+            description:
+              "Уведомления о задачах, ежедневная сводка и подключение Telegram Mini App",
+            icon: Send,
+            iconBg: "bg-sky-100 text-sky-700",
+            badge: "Бот",
+            badgeStyle: "bg-sky-50 text-sky-800 border-sky-200",
+          },
+        ]
+      : []),
+  ];
+
+  const systemItems = [
+    {
+      href: "/settings?section=pipelines",
+      title: "Воронки и этапы продаж",
+      description: "Просмотр настроенных воронок продаж и порядка этапов",
+      icon: GitBranch,
+      iconBg: "bg-indigo-100 text-indigo-700",
+      badge: `${pipelines.length} воронок`,
+      badgeStyle: "bg-indigo-50 text-indigo-800 border-indigo-200",
+    },
+    {
+      href: "/settings?section=employees",
+      title: "Сотрудники и роли",
+      description: "Управление командой (до 10 сотрудников), ролями и доступами",
+      icon: Users,
+      iconBg: "bg-blue-100 text-blue-700",
+      badge: `${employees.length} чел.`,
+      badgeStyle: "bg-blue-50 text-blue-800 border-blue-200",
+    },
+    {
+      href: "/settings?section=push",
+      title: "Push-уведомления на смартфоне",
+      description: "Уведомления на экран блокировки iPhone и браузера о новых заявках и сообщениях",
+      icon: Bell,
+      iconBg: "bg-rose-100 text-rose-700",
+      badge: userPushCount > 0 ? `Подключено (${userPushCount})` : "Выкл",
+      badgeStyle:
+        userPushCount > 0
+          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+          : "bg-slate-100 text-slate-600 border-slate-200",
+    },
+    {
+      href: "/settings?section=currencies",
+      title: "Валюты и курсы",
+      description: "Базовая валюта системы и курсы пересчёта KZT / USD / RUB",
+      icon: DollarSign,
+      iconBg: "bg-teal-100 text-teal-700",
+      badge: currencySetting?.baseCurrency || "KZT",
+      badgeStyle: "bg-teal-50 text-teal-800 border-teal-200",
+    },
+    ...(isAdmin
+      ? [
+          {
+            href: "/settings?section=security",
+            title: "Безопасность и восстановление пароля",
+            description: "Резервный email администратора и настройки SMTP-почты",
+            icon: ShieldCheck,
+            iconBg: "bg-slate-200 text-slate-700",
+            badge: "Admin",
+            badgeStyle: "bg-slate-100 text-slate-700 border-slate-200",
+          },
+        ]
+      : []),
+  ];
+
+  const renderMenuCard = (item: (typeof automationItems)[number]) => {
+    const Icon = item.icon;
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className="group bg-white rounded-2xl border border-slate-200/90 hover:border-blue-300 hover:shadow-md p-4 sm:p-5 flex items-center justify-between gap-4 transition-all"
+      >
+        <div className="flex items-start gap-3.5 min-w-0">
+          <div
+            className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${item.iconBg}`}
+          >
+            <Icon className="w-5 h-5" />
           </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">Интеграция с WhatsApp</h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Подключение инстанса через QR-код, автосоздание лидов в воронку, входящие вебхуки и симулятор
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-bold text-slate-900 group-hover:text-blue-700 transition-colors">
+                {item.title}
+              </h3>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${item.badgeStyle}`}
+              >
+                {item.badge}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+              {item.description}
             </p>
           </div>
         </div>
 
-        <Link
-          href="/settings/whatsapp"
-          className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 shadow-xs"
-        >
-          <span>Настроить WhatsApp</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </section>
+        <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+      </Link>
+    );
+  };
 
-      {/* 4.5. Lead Tracking & Routing by Codes (Target / Ads) */}
-      <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-            <Target className="w-5 h-5" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-slate-900">
-              Отслеживание лидов по кодам (Таргет / Реклама)
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Распознавание кодов креативов в сообщениях WhatsApp (например, DENKAZ-1), направление в нужную воронку и автоматическое тегирование
-            </p>
+  return (
+    <div className="space-y-7 max-w-5xl mx-auto">
+      {/* Page Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-200">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center">
+              <SettingsIcon className="w-5 h-5" />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-900">Настройки системы</h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Выберите нужный подраздел для управления CRM, автоматизацией и интеграциями
+              </p>
+            </div>
           </div>
         </div>
 
-        <Link
-          href="/settings/lead-tracking"
-          className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0 shadow-xs"
+        <span
+          className={`self-start sm:self-auto px-3 py-1 rounded-full text-xs font-semibold ${
+            isAdmin
+              ? "bg-amber-100 text-amber-800 border border-amber-300"
+              : "bg-slate-100 text-slate-600 border border-slate-300"
+          }`}
         >
-          <span>Настроить коды</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
+          {isAdmin ? "Полный доступ (Администратор)" : "Ограниченный режим (Менеджер)"}
+        </span>
+      </div>
+
+      {/* Group 1: Automation & Integrations */}
+      <section className="space-y-3">
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
+          Автоматизация и интеграции
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {automationItems.map(renderMenuCard)}
+        </div>
       </section>
 
-      {/* 5. Telegram Integration Section */}
-      {isAdmin && (
-        <section>
-          <TelegramManager />
-        </section>
-      )}
+      {/* Group 2: System & Team */}
+      <section className="space-y-3">
+        <h2 className="text-[11px] font-bold uppercase tracking-wider text-slate-500 px-1">
+          Система и команда
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {systemItems.map(renderMenuCard)}
+        </div>
+      </section>
     </div>
   );
 }

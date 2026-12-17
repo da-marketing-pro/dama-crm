@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { sendPushToUser } from "@/lib/push";
+import { dispatchPipelineTriggers } from "@/lib/pipelineTriggersEngine";
 import { buildDealSourceOptions, resolveDealSource } from "@/lib/dealSource";
 import { DealCustomFieldDef, DealItem, PipelineWithStages } from "./types";
 import { Currency, FieldType, Prisma, Role, StageType } from "@prisma/client";
@@ -196,6 +197,19 @@ export async function moveDealStage(dealId: string, newStageId: string) {
         closedAt,
       },
     });
+
+    if (deal.stageId !== newStageId && deal.contactId) {
+      void dispatchPipelineTriggers({
+        pipelineId: targetStage.pipelineId,
+        stageId: newStageId,
+        dealId,
+        contactId: deal.contactId,
+        assignedUserId: deal.assignedToId || user.id,
+        eventType: "ON_STAGE_ENTER",
+        source: "ALL",
+        awaitCompletion: false,
+      }).catch(() => {});
+    }
 
     revalidatePath("/deals");
     revalidatePath("/");

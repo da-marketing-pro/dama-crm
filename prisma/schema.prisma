@@ -264,6 +264,7 @@ model WhatsappInstance {
   cachedLabels      Json?                   @default("[]")
   quickTemplates    Json?                   @default("[]")
   leadRoutingRules  Json?                   @default("[]")
+  pipelineTriggers  Json?
   lastCalloWebhook  Json?
   lastQrCode        String?
   lastPairingCode   String?
