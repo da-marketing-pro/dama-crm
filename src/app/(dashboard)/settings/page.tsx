@@ -8,8 +8,10 @@ import { CurrencyManager } from "@/modules/settings/components/CurrencyManager";
 import { PipelinePreview } from "@/modules/settings/components/PipelinePreview";
 import { TelegramManager } from "@/modules/settings/components/TelegramManager";
 import { PushNotificationsManager } from "@/modules/settings/components/PushNotificationsManager";
+import { GoogleCalendarManager } from "@/modules/settings/components/GoogleCalendarManager";
 import { getOrSeedPipelineTriggers } from "@/modules/settings/pipelineTriggerActions";
 import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
+import { getGoogleCalendarSettingsData } from "@/modules/settings/googleCalendarActions";
 import {
   Users,
   DollarSign,
@@ -21,6 +23,7 @@ import {
   Bell,
   ShieldCheck,
   Send,
+  Calendar,
   ChevronRight,
   ArrowLeft,
 } from "lucide-react";
@@ -35,7 +38,8 @@ type SettingsSection =
   | "security"
   | "currencies"
   | "pipelines"
-  | "telegram";
+  | "telegram"
+  | "calendar";
 
 export default async function SettingsPage({
   searchParams,
@@ -59,6 +63,7 @@ export default async function SettingsPage({
     userPushCount,
     triggersData,
     routingData,
+    googleCalData,
   ] = await Promise.all([
     prisma.user.findMany({
       orderBy: { createdAt: "asc" },
@@ -93,6 +98,12 @@ export default async function SettingsPage({
       : Promise.resolve(0),
     getOrSeedPipelineTriggers().catch(() => ({ instanceId: "", triggers: [] })),
     getOrSeedLeadRoutingRules().catch(() => ({ instanceId: "", whatsappPhone: null, rules: [] })),
+    getGoogleCalendarSettingsData().catch(() => ({
+      webhookUrl: "",
+      webhookSecret: "dama-cal-2026",
+      isConfigured: false,
+      configuredViaEnv: false,
+    })),
   ]);
 
   const currentAdmin = isAdmin ? employees.find((e) => e.id === user?.id) : undefined;
@@ -115,7 +126,7 @@ export default async function SettingsPage({
   // ================= SUB-SECTION VIEW (when user clicked a menu item) =================
   if (
     activeSection &&
-    ["push", "employees", "security", "currencies", "pipelines", "telegram"].includes(
+    ["push", "employees", "security", "currencies", "pipelines", "telegram", "calendar"].includes(
       activeSection
     )
   ) {
@@ -126,6 +137,7 @@ export default async function SettingsPage({
       currencies: "Валюты и обменные курсы",
       pipelines: "Воронки и этапы продаж",
       telegram: "Telegram-бот и уведомления",
+      calendar: "Google Календарь (Автосинхронизация)",
     };
 
     return (
@@ -176,6 +188,16 @@ export default async function SettingsPage({
         )}
 
         {activeSection === "telegram" && isAdmin && <TelegramManager />}
+
+        {activeSection === "calendar" && (
+          <GoogleCalendarManager
+            initialWebhookUrl={googleCalData.webhookUrl}
+            initialWebhookSecret={googleCalData.webhookSecret}
+            isConfigured={googleCalData.isConfigured}
+            configuredViaEnv={googleCalData.configuredViaEnv}
+            isAdmin={isAdmin}
+          />
+        )}
       </div>
     );
   }
@@ -214,6 +236,18 @@ export default async function SettingsPage({
       iconBg: "bg-emerald-100 text-emerald-700",
       badge: "Шлюз",
       badgeStyle: "bg-emerald-50 text-emerald-800 border-emerald-200",
+    },
+    {
+      href: "/settings?section=calendar",
+      title: "Google Календарь (Автосинхронизация)",
+      description:
+        "Автоматическая передача задач из карточки сделки в Google Календарь без открытия новых окон",
+      icon: Calendar,
+      iconBg: "bg-blue-100 text-blue-700",
+      badge: googleCalData.isConfigured ? "Подключено" : "Требует настройки",
+      badgeStyle: googleCalData.isConfigured
+        ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+        : "bg-amber-50 text-amber-800 border-amber-200",
     },
     ...(isAdmin
       ? [

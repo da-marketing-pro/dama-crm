@@ -1,4 +1,11 @@
 import crypto from "node:crypto";
+import { prisma } from "@/lib/prisma";
+
+export interface GoogleCalendarStoredConfig {
+  webhookUrl: string;
+  webhookSecret: string;
+  calendarId?: string;
+}
 
 export interface GoogleCalendarEventInput {
   summary: string;
@@ -55,9 +62,20 @@ async function createEventViaWebhook(params: {
     });
 
     const text = await res.text();
+    const trimmed = text.trim();
+
+    // Google Apps Script returns an HTML login/error page if access is not set to "Anyone"
+    if (trimmed.startsWith("<!DOCTYPE") || trimmed.startsWith("<html")) {
+      return {
+        ok: false,
+        error:
+          "Google Apps Script вернул HTML-страницу входа. В настройках развёртывания Apps Script выберите «У кого есть доступ: Все» (Anyone) и создайте новое развёртывание.",
+      };
+    }
+
     let parsed: Record<string, unknown> | null = null;
     try {
-      parsed = text ? (JSON.parse(text) as Record<string, unknown>) : null;
+      parsed = trimmed ? (JSON.parse(trimmed) as Record<string, unknown>) : null;
     } catch {
       parsed = null;
     }
@@ -213,6 +231,33 @@ export function isGoogleCalendarAutoSyncConfigured(): boolean {
   return Boolean(email && key && calId);
 }
 
+export async function getStoredGoogleCalendarConfig(): Promise<GoogleCalendarStoredConfig | null> {
+  try {
+    const inst =
+      (await prisma.whatsappInstance.findFirst({
+        where: { isDefault: true },
+        select: { googleCalendarConfig: true },
+      })) ||
+      (await prisma.whatsappInstance.findFirst({
+        select: { googleCalendarConfig: true },
+      }));
+
+    const raw = inst?.googleCalendarConfig;
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      const obj = raw as Record<string, unknown>;
+      const webhookUrl = typeof obj.webhookUrl === "string" ? obj.webhookUrl.trim() : "";
+      const webhookSecret = typeof obj.webhookSecret === "string" ? obj.webhookSecret.trim() : "";
+      const calendarId = typeof obj.calendarId === "string" ? obj.calendarId.trim() : "primary";
+      if (webhookUrl) {
+        return { webhookUrl, webhookSecret, calendarId };
+      }
+    }
+  } catch {
+    // Fallback to env vars
+  }
+  return null;
+}
+
 export async function createGoogleCalendarEventForTask(
   input: GoogleCalendarEventInput
 ): Promise<GoogleCalendarSyncResult> {
@@ -228,13 +273,16 @@ export async function createGoogleCalendarEventForTask(
   const endIso = end.toISOString();
   const description = input.description || "";
 
-  // Способ 1: Google Apps Script Web App Webhook (проще всего настроить)
-  const webhookUrl = (process.env.GOOGLE_CALENDAR_WEBHOOK_URL || "").trim();
+  // Способ 1: Google Apps Script Web App Webhook (из Настроек CRM в БД или из .env)
+  const stored = await getStoredGoogleCalendarConfig();
+  const webhookUrl = stored?.webhookUrl || (process.env.GOOGLE_CALENDAR_WEBHOOK_URL || "").trim();
   if (webhookUrl) {
     return createEventViaWebhook({
       webhookUrl,
-      secret: (process.env.GOOGLE_CALENDAR_WEBHOOK_SECRET || "").trim(),
-      calendarId: (process.env.GOOGLE_CALENDAR_ID || "").trim() || "primary",
+      secret:
+        stored?.webhookSecret || (process.env.GOOGLE_CALENDAR_WEBHOOK_SECRET || "").trim(),
+      calendarId:
+        stored?.calendarId || (process.env.GOOGLE_CALENDAR_ID || "").trim() || "primary",
       summary: input.summary,
       description,
       startIso,
@@ -265,6 +313,6 @@ export async function createGoogleCalendarEventForTask(
     ok: false,
     notConfigured: true,
     error:
-      "Автоотправка в Google Календарь ещё не подключена на сервере (добавьте GOOGLE_CALENDAR_WEBHOOK_URL в Coolify)",
+      "Google Календарь ещё не подключен — откройте Настройки → Google Календарь и вставьте URL вебхука.",
   };
 }
