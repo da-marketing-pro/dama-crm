@@ -56,6 +56,18 @@ enum ChartType {
   BAR
 }
 
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum ProjectTaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
 model User {
   id            String   @id @default(cuid())
   name          String
@@ -73,8 +85,13 @@ model User {
   createdTasks        Task[]               @relation("CreatedTasks")
   notes               ContactNote[]        @relation("AuthorNotes")
   dashboardWidgets    DashboardWidget[]
-  passwordResetTokens PasswordResetToken[]
-  pushSubscriptions   PushSubscription[]
+  passwordResetTokens     PasswordResetToken[]
+  pushSubscriptions       PushSubscription[]
+  createdProjects         Project[]               @relation("CreatedProjects")
+  createdProjectTasks     ProjectTask[]           @relation("CreatedProjectTasks")
+  assignedProjectTasks    ProjectTaskAssignee[]   @relation("AssignedProjectTasks")
+  assignedProjectSubtasks ProjectSubtask[]        @relation("AssignedProjectSubtasks")
+  projectTaskComments     ProjectTaskComment[]    @relation("ProjectTaskComments")
 
   @@index([recoveryEmail])
   @@map("users")
@@ -109,6 +126,8 @@ model Contact {
   tasks            Task[]
   whatsappMessages WhatsappMessage[]
   notes            ContactNote[]
+  projects         Project[]
+  projectTasks     ProjectTask[]
 
   @@index([phone])
   @@index([email])
@@ -198,6 +217,8 @@ model Deal {
   payments         Payment[]
   tasks            Task[]
   whatsappMessages WhatsappMessage[]
+  projects         Project[]
+  projectTasks     ProjectTask[]
 
   @@index([contactId])
   @@index([pipelineId])
@@ -391,4 +412,158 @@ model PushSubscription {
 
   @@index([userId])
   @@map("push_subscriptions")
+}
+
+// ============================================================
+// PROJECTS & TASK TRACKER MODULE (YouGile-style)
+// ============================================================
+
+model Project {
+  id          String        @id @default(cuid())
+  name        String
+  description String?
+  color       String        @default("#2563EB")
+  status      ProjectStatus @default(ACTIVE)
+  order       Int           @default(0)
+  contactId   String?
+  contact     Contact?      @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId      String?
+  deal        Deal?         @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdById String
+  createdBy   User          @relation("CreatedProjects", fields: [createdById], references: [id])
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  boards ProjectBoard[]
+  tasks  ProjectTask[]
+
+  @@index([status])
+  @@index([contactId])
+  @@index([dealId])
+  @@index([createdById])
+  @@map("projects")
+}
+
+model ProjectBoard {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  name      String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  columns ProjectColumn[]
+  tasks   ProjectTask[]
+
+  @@index([projectId])
+  @@map("project_boards")
+}
+
+model ProjectColumn {
+  id           String       @id @default(cuid())
+  boardId      String
+  board        ProjectBoard @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  name         String
+  color        String       @default("#3B82F6")
+  order        Int          @default(0)
+  isDoneColumn Boolean      @default(false)
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  tasks ProjectTask[]
+
+  @@index([boardId])
+  @@map("project_columns")
+}
+
+model ProjectTask {
+  id              String              @id @default(cuid())
+  taskNumber      Int                 @default(1)
+  projectId       String
+  project         Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  boardId         String
+  board           ProjectBoard        @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  columnId        String
+  column          ProjectColumn       @relation(fields: [columnId], references: [id], onDelete: Cascade)
+  title           String
+  description     String?
+  priority        ProjectTaskPriority @default(MEDIUM)
+  stickers        Json?               @default("[]")
+  dueDate         DateTime?
+  estimateMinutes Int?
+  spentMinutes    Int                 @default(0)
+  isCompleted     Boolean             @default(false)
+  completedAt     DateTime?
+  isArchived      Boolean             @default(false)
+  order           Int                 @default(0)
+  contactId       String?
+  contact         Contact?            @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  dealId          String?
+  deal            Deal?               @relation(fields: [dealId], references: [id], onDelete: SetNull)
+  createdById     String
+  createdBy       User                @relation("CreatedProjectTasks", fields: [createdById], references: [id])
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  assignees ProjectTaskAssignee[]
+  subtasks  ProjectSubtask[]
+  comments  ProjectTaskComment[]
+
+  @@index([projectId])
+  @@index([boardId])
+  @@index([columnId])
+  @@index([contactId])
+  @@index([dealId])
+  @@index([createdById])
+  @@index([dueDate])
+  @@map("project_tasks")
+}
+
+model ProjectTaskAssignee {
+  id        String      @id @default(cuid())
+  taskId    String
+  task      ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User        @relation("AssignedProjectTasks", fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime    @default(now())
+
+  @@unique([taskId, userId])
+  @@index([taskId])
+  @@index([userId])
+  @@map("project_task_assignees")
+}
+
+model ProjectSubtask {
+  id           String      @id @default(cuid())
+  taskId       String
+  task         ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  title        String
+  isCompleted  Boolean     @default(false)
+  completedAt  DateTime?
+  dueDate      DateTime?
+  assignedToId String?
+  assignedTo   User?       @relation("AssignedProjectSubtasks", fields: [assignedToId], references: [id], onDelete: SetNull)
+  order        Int         @default(0)
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+
+  @@index([taskId])
+  @@index([assignedToId])
+  @@map("project_subtasks")
+}
+
+model ProjectTaskComment {
+  id        String      @id @default(cuid())
+  taskId    String
+  task      ProjectTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User        @relation("ProjectTaskComments", fields: [authorId], references: [id], onDelete: Cascade)
+  content   String
+  isSystem  Boolean     @default(false)
+  createdAt DateTime    @default(now())
+
+  @@index([taskId])
+  @@index([authorId])
+  @@map("project_task_comments")
 }

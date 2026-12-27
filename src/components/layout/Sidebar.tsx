@@ -9,6 +9,7 @@ import {
   Users,
   MessageCircle,
   CheckSquare,
+  FolderKanban,
   Settings,
   LogOut,
   Shield,
@@ -60,6 +61,12 @@ export function Sidebar() {
       href: "/tasks",
       icon: CheckSquare,
       active: pathname.startsWith("/tasks"),
+    },
+    {
+      title: "Проекты",
+      href: "/projects",
+      icon: FolderKanban,
+      active: pathname.startsWith("/projects"),
     },
     {
       title: "Настройки",
