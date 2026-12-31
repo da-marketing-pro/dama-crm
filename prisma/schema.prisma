@@ -92,6 +92,8 @@ model User {
   assignedProjectTasks    ProjectTaskAssignee[]   @relation("AssignedProjectTasks")
   assignedProjectSubtasks ProjectSubtask[]        @relation("AssignedProjectSubtasks")
   projectTaskComments     ProjectTaskComment[]    @relation("ProjectTaskComments")
+  emailSignatures         EmailSignature[]        @relation("CreatedEmailSignatures")
+  broadcastCampaigns      BroadcastCampaign[]     @relation("CreatedBroadcastCampaigns")
 
   @@index([recoveryEmail])
   @@map("users")
@@ -124,10 +126,11 @@ model Contact {
   deals            Deal[]
   payments         Payment[]
   tasks            Task[]
-  whatsappMessages WhatsappMessage[]
-  notes            ContactNote[]
-  projects         Project[]
-  projectTasks     ProjectTask[]
+  whatsappMessages    WhatsappMessage[]
+  notes               ContactNote[]
+  projects            Project[]
+  projectTasks        ProjectTask[]
+  broadcastRecipients BroadcastRecipient[]
 
   @@index([phone])
   @@index([email])
@@ -566,4 +569,114 @@ model ProjectTaskComment {
   @@index([taskId])
   @@index([authorId])
   @@map("project_task_comments")
+}
+
+// ============================================================
+// BROADCASTS & EMAIL SIGNATURES MODULE
+// ============================================================
+
+enum BroadcastChannel {
+  EMAIL
+  WHATSAPP
+}
+
+enum BroadcastStatus {
+  DRAFT
+  SCHEDULED
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum BroadcastRecipientStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model EmailSignature {
+  id          String   @id @default(cuid())
+  name        String
+  htmlContent String
+  textContent String?
+  isDefault   Boolean  @default(false)
+  createdById String?
+  createdBy   User?    @relation("CreatedEmailSignatures", fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  campaigns BroadcastCampaign[]
+
+  @@index([createdById])
+  @@map("email_signatures")
+}
+
+model BroadcastCampaign {
+  id                      String           @id @default(cuid())
+  name                    String
+  channel                 BroadcastChannel
+  status                  BroadcastStatus  @default(DRAFT)
+  subject                 String?
+  bodyText                String?
+  bodyHtml                String?
+  isHtmlMode              Boolean          @default(false)
+  imageUrl                String?
+  imageFileName           String?
+  signatureId             String?
+  signature               EmailSignature?  @relation(fields: [signatureId], references: [id], onDelete: SetNull)
+  scheduledAt             DateTime?
+  startedAt               DateTime?
+  completedAt             DateTime?
+  audienceFilter          Json?            @default("{}")
+  humanMode               Boolean          @default(true)
+  minDelaySec             Int              @default(30)
+  maxDelaySec             Int              @default(75)
+  batchSize               Int              @default(15)
+  batchPauseMin           Int              @default(6)
+  dailyLimit              Int              @default(80)
+  respectWorkHours        Boolean          @default(true)
+  workHoursStart          Int              @default(9)
+  workHoursEnd            Int              @default(20)
+  checkWhatsappBeforeSend Boolean          @default(true)
+  sentTodayCount          Int              @default(0)
+  sentTodayDate           String?
+  totalRecipients         Int              @default(0)
+  sentCount               Int              @default(0)
+  failedCount             Int              @default(0)
+  skippedCount            Int              @default(0)
+  lastError               String?
+  createdById             String
+  createdBy               User             @relation("CreatedBroadcastCampaigns", fields: [createdById], references: [id])
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+
+  recipients BroadcastRecipient[]
+
+  @@index([channel])
+  @@index([status])
+  @@index([scheduledAt])
+  @@index([createdById])
+  @@map("broadcast_campaigns")
+}
+
+model BroadcastRecipient {
+  id          String                   @id @default(cuid())
+  campaignId  String
+  campaign    BroadcastCampaign        @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId   String?
+  contact     Contact?                 @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  contactName String
+  companyName String?
+  destination String
+  status      BroadcastRecipientStatus @default(PENDING)
+  sentAt      DateTime?
+  error       String?
+  createdAt   DateTime                 @default(now())
+
+  @@index([campaignId, status])
+  @@index([contactId])
+  @@map("broadcast_recipients")
 }

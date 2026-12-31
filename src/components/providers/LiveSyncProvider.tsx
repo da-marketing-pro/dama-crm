@@ -3,7 +3,7 @@
 import { useEffect, useRef, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
-const SYNCED_PREFIXES = ["/deals", "/tasks", "/projects", "/contacts", "/whatsapp"];
+const SYNCED_PREFIXES = ["/deals", "/tasks", "/projects", "/broadcasts", "/contacts", "/whatsapp"];
 const POLL_INTERVAL_MS = 10_000;
 const MIN_REFRESH_GAP_MS = 2_000;
 

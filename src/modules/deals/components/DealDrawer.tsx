@@ -27,6 +27,7 @@ import { formatCurrency, formatDate, cn } from "@/lib/utils";
 import { buildDealSourceOptions } from "@/lib/dealSource";
 import { Currency, StageType } from "@prisma/client";
 import { EmbeddedWhatsappChat } from "@/modules/whatsapp/components/EmbeddedWhatsappChat";
+import { EmailComposeWidget } from "@/modules/email/components/EmailComposeWidget";
 import {
   extractContactPhones,
   isPhoneFieldName,
@@ -238,6 +239,8 @@ export function DealDrawer({
 
   // Field Settings Modal state
   const [isFieldSettingsOpen, setIsFieldSettingsOpen] = useState(false);
+  const [isEmailComposeOpen, setIsEmailComposeOpen] = useState(false);
+  const [emailSentToast, setEmailSentToast] = useState(false);
   const [customDealDefs, setCustomDealDefs] = useState<DealCustomFieldDef[]>(
     initialFieldDefinitions?.filter((f) => f.entityType === "DEAL") || []
   );
@@ -2069,13 +2072,25 @@ export function DealDrawer({
                     {/* Email раб. */}
                     <div className="grid grid-cols-12 gap-2 items-center text-xs">
                       <span className="col-span-5 text-slate-400 font-medium">Email раб.</span>
-                      <div className="col-span-7">
+                      <div className="col-span-7 flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setIsEmailComposeOpen(true)}
+                          title={
+                            contactEmail
+                              ? `Написать письмо на ${contactEmail}`
+                              : "Написать письмо на Email"
+                          }
+                          className="p-1.5 rounded bg-indigo-950/80 border border-indigo-800/60 text-indigo-300 hover:bg-indigo-900 transition-colors cursor-pointer flex items-center justify-center shrink-0"
+                        >
+                          <Mail className="w-3.5 h-3.5" />
+                        </button>
                         <input
                           type="email"
                           placeholder="..."
                           value={contactEmail}
                           onChange={(e) => setContactEmail(e.target.value)}
-                          className="w-full bg-[#162838] border border-[#223c56] text-slate-200 text-xs rounded px-2.5 py-1.5 focus:border-[#2e70e9] focus:outline-none"
+                          className="flex-1 min-w-0 bg-[#162838] border border-[#223c56] text-slate-200 text-xs rounded px-2.5 py-1.5 focus:border-[#2e70e9] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -3024,6 +3039,28 @@ export function DealDrawer({
           onSaved={onDealUpdated}
           users={users}
         />
+      )}
+
+      {/* ================= GMAIL-STYLE EMAIL COMPOSE WIDGET ================= */}
+      <EmailComposeWidget
+        isOpen={isEmailComposeOpen}
+        initialTo={contactEmail}
+        contactId={deal.contact.id}
+        dealId={deal.id}
+        contactName={contactName || deal.contact.name}
+        onClose={() => setIsEmailComposeOpen(false)}
+        onSent={() => {
+          setEmailSentToast(true);
+          setTimeout(() => setEmailSentToast(false), 3000);
+          onDealUpdated?.();
+        }}
+      />
+
+      {emailSentToast && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] bg-emerald-600 text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-xl flex items-center gap-2 pointer-events-none">
+          <Check className="w-4 h-4" />
+          Письмо отправлено и сохранено в ленте
+        </div>
       )}
     </div>,
     document.body

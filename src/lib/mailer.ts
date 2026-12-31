@@ -11,6 +11,14 @@ export interface ResolvedSmtpConfig {
   fromName: string;
 }
 
+export interface MailAttachment {
+  filename: string;
+  content: Buffer | string;
+  contentType?: string;
+  cid?: string;
+  encoding?: string;
+}
+
 /**
  * Получает актуальные настройки SMTP из базы данных (приоритетно)
  * или из переменных окружения (.env).
@@ -51,15 +59,96 @@ export async function getActiveSmtpConfig(): Promise<ResolvedSmtpConfig | null> 
 }
 
 /**
- * Отправка произвольного письма через активный SMTP-транспорт.
+ * Преобразует HTML в чистый plain-text fallback для лучшей доставляемости писем (Zoho / анти-спам).
+ */
+export function stripHtmlToText(html: string): string {
+  if (!html) return "";
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<script[\s\S]*?<\/script>/gi, "")
+    .replace(/<head[\s\S]*?<\/head>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6]|blockquote)>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "• ")
+    .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\r/g, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Аккуратно вставляет фирменную подпись в HTML-письмо.
+ * Если это полный HTML-документ с </body>, подпись добавляется перед </body>,
+ * сохраняя <head>, <style>, шрифты и верстку.
+ */
+export function injectSignatureIntoHtml(bodyHtml: string, signatureHtml: string): string {
+  const sig = (signatureHtml || "").trim();
+  if (!sig) return bodyHtml;
+
+  const block = `\n<div class="crm-signature" style="margin-top:20px;padding-top:12px;border-top:1px solid #e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:13px;line-height:1.5;color:#334155;">${sig}</div>\n`;
+
+  if (/<\/body\s*>/i.test(bodyHtml)) {
+    return bodyHtml.replace(/<\/body\s*>/i, `${block}</body>`);
+  }
+  return `${bodyHtml}${block}`;
+}
+
+/**
+ * Конвертирует data URI (data:image/...;base64,...) в объект вложения для nodemailer.
+ */
+export function dataUriToAttachment(
+  dataUri: string,
+  fallbackName: string,
+  cid?: string
+): MailAttachment | null {
+  if (!dataUri || !dataUri.trim()) return null;
+  const match = dataUri.trim().match(/^data:([^,;]+)(?:;[^,]+)*;base64,([\s\S]+)$/);
+  if (!match) return null;
+
+  const contentType = match[1].trim() || "image/jpeg";
+  const base64Data = match[2].replace(/\s+/g, "");
+  const ext = contentType.split("/")[1]?.replace(/[^a-z0-9]/gi, "") || "jpg";
+  const filename = fallbackName || `image.${ext}`;
+
+  return {
+    filename,
+    content: Buffer.from(base64Data, "base64"),
+    contentType,
+    ...(cid ? { cid } : {}),
+  };
+}
+
+/**
+ * Преобразует plain text в безопасный читаемый HTML.
+ */
+export function plainTextToHtml(text: string): string {
+  const escaped = escapeHtml(text || "");
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;line-height:1.6;color:#1e293b;">${escaped.replace(/\n/g, "<br/>")}</div>`;
+}
+
+/**
+ * Отправка произвольного письма через активный SMTP-транспорт (поддержка Zoho SMTP, HTML, CC/BCC, вложений).
  */
 export async function sendMail(params: {
-  to: string;
+  to: string | string[];
+  cc?: string | string[];
+  bcc?: string | string[];
+  replyTo?: string;
   subject: string;
   html: string;
-  text: string;
+  text?: string;
+  attachments?: MailAttachment[];
+  headers?: Record<string, string>;
   configOverride?: ResolvedSmtpConfig;
-}): Promise<{ sent: boolean; error?: string }> {
+}): Promise<{ sent: boolean; messageId?: string; error?: string }> {
   const config = params.configOverride || (await getActiveSmtpConfig());
 
   if (!config) {
@@ -75,20 +164,32 @@ export async function sendMail(params: {
         user: config.user,
         pass: config.pass,
       },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
+      connectionTimeout: 15000,
+      greetingTimeout: 15000,
+      socketTimeout: 30000,
     });
 
-    await transporter.sendMail({
-      from: `"${config.fromName}" <${config.fromEmail}>`,
+    const effectiveFromEmail = config.fromEmail || config.user;
+    const safeName = config.fromName.replace(/"/g, "'");
+    const textFallback =
+      params.text && params.text.trim().length > 0
+        ? params.text
+        : stripHtmlToText(params.html);
+
+    const info = await transporter.sendMail({
+      from: `"${safeName}" <${effectiveFromEmail}>`,
       to: params.to,
+      cc: params.cc,
+      bcc: params.bcc,
+      replyTo: params.replyTo || effectiveFromEmail,
       subject: params.subject,
-      text: params.text,
+      text: textFallback,
       html: params.html,
+      attachments: params.attachments,
+      headers: params.headers,
     });
 
-    return { sent: true };
+    return { sent: true, messageId: info?.messageId };
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : "Ошибка отправки письма";
     console.error("[DAMA CRM Mailer] SMTP Error:", msg);
@@ -148,7 +249,7 @@ export async function sendPasswordResetEmail(params: {
   return sendMail({ to: toEmail, subject, text, html });
 }
 
-function escapeHtml(str: string): string {
+export function escapeHtml(str: string): string {
   return str
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")

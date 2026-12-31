@@ -10,6 +10,7 @@ import {
   MessageCircle,
   CheckSquare,
   FolderKanban,
+  Megaphone,
   Settings,
   LogOut,
   Shield,
@@ -67,6 +68,12 @@ export function Sidebar() {
       href: "/projects",
       icon: FolderKanban,
       active: pathname.startsWith("/projects"),
+    },
+    {
+      title: "Рассылки",
+      href: "/broadcasts",
+      icon: Megaphone,
+      active: pathname.startsWith("/broadcasts"),
     },
     {
       title: "Настройки",
