@@ -96,6 +96,67 @@ function stripLargeDataUri(row: Record<string, unknown>, field: string): Record<
   return row;
 }
 
+const SMALL_BATCH_MODELS = new Set<ModelKey>(["whatsappMessage", "broadcastCampaign"]);
+
+function getModelSelect(model: ModelKey, excludeMedia: boolean): Record<string, boolean> | undefined {
+  if (!excludeMedia) return undefined;
+  if (model === "whatsappMessage") {
+    return {
+      id: true,
+      instanceId: true,
+      contactId: true,
+      dealId: true,
+      remoteJid: true,
+      fromMe: true,
+      senderName: true,
+      messageType: true,
+      textContent: true,
+      fileName: true,
+      timestamp: true,
+      createdAt: true,
+    };
+  }
+  if (model === "broadcastCampaign") {
+    return {
+      id: true,
+      name: true,
+      channel: true,
+      status: true,
+      subject: true,
+      bodyText: true,
+      bodyHtml: true,
+      isHtmlMode: true,
+      imageFileName: true,
+      signatureId: true,
+      scheduledAt: true,
+      startedAt: true,
+      completedAt: true,
+      audienceFilter: true,
+      humanMode: true,
+      minDelaySec: true,
+      maxDelaySec: true,
+      batchSize: true,
+      batchPauseMin: true,
+      dailyLimit: true,
+      respectWorkHours: true,
+      workHoursStart: true,
+      workHoursEnd: true,
+      checkWhatsappBeforeSend: true,
+      sentTodayCount: true,
+      sentTodayDate: true,
+      totalRecipients: true,
+      sentCount: true,
+      failedCount: true,
+      skippedCount: true,
+      lastError: true,
+      createdById: true,
+      createdAt: true,
+      updatedAt: true,
+    };
+  }
+  return undefined;
+}
+
 export async function GET(req: NextRequest) {
   if (!(await isAuthorized(req))) {
     return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
@@ -148,6 +209,48 @@ export async function GET(req: NextRequest) {
     searchParams.get("excludeMedia") === "1" ||
     searchParams.get("excludeMedia") === "true";
 
+  // Режим постраничной выгрузки одной таблицы (устойчив к таймаутам и большим медиа)
+  if (mode === "chunk") {
+    const tableParam = (searchParams.get("table") || "") as ModelKey;
+    if (!MODEL_ORDER.includes(tableParam)) {
+      return NextResponse.json({ success: false, error: "Invalid table" }, { status: 400 });
+    }
+    const limitRaw = parseInt(searchParams.get("limit") || "100", 10);
+    const limit = Math.max(1, Math.min(SMALL_BATCH_MODELS.has(tableParam) && !excludeMedia ? 20 : 500, limitRaw || 100));
+    const cursorId = searchParams.get("cursor") || null;
+
+    try {
+      const delegate = getDelegate(tableParam);
+      const select = getModelSelect(tableParam, excludeMedia);
+      const rows = await delegate.findMany({
+        take: limit,
+        orderBy: { id: "asc" },
+        ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+        ...(select ? { select } : {}),
+      });
+
+      const nextCursor =
+        rows.length === limit && typeof rows[rows.length - 1]?.id === "string"
+          ? (rows[rows.length - 1].id as string)
+          : null;
+
+      return NextResponse.json(
+        {
+          success: true,
+          table: tableParam,
+          rows,
+          nextCursor,
+        },
+        {
+          headers: { "Cache-Control": "no-store" },
+        }
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Chunk read failed";
+      return NextResponse.json({ success: false, error: message }, { status: 500 });
+    }
+  }
+
   const createdAt = new Date().toISOString();
   const stamp = createdAt.replace(/[:.]/g, "-").slice(0, 19);
   const filename = `dama-crm-backup-${stamp}${excludeMedia ? "-no-media" : "-full"}.ndjson.gz`;
@@ -169,10 +272,11 @@ export async function GET(req: NextRequest) {
 
       const counts: Record<string, number> = {};
       let totalRows = 0;
-      const batchSize = 250;
 
       for (const model of MODEL_ORDER) {
         const delegate = getDelegate(model);
+        const select = getModelSelect(model, excludeMedia);
+        const batchSize = !excludeMedia && SMALL_BATCH_MODELS.has(model) ? 10 : 250;
         let cursorId: string | null = null;
         let modelCount = 0;
 
@@ -181,6 +285,7 @@ export async function GET(req: NextRequest) {
             take: batchSize,
             orderBy: { id: "asc" },
             ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
+            ...(select ? { select } : {}),
           });
 
           if (rows.length === 0) break;
