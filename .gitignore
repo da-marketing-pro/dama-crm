@@ -42,3 +42,6 @@ Thumbs.db
 
 # Temporary upload files
 /public/uploads/temp/
+
+# Local system backups (NEVER COMMIT)
+/backups/

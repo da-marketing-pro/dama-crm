@@ -9,6 +9,7 @@ import { PipelinePreview } from "@/modules/settings/components/PipelinePreview";
 import { TelegramManager } from "@/modules/settings/components/TelegramManager";
 import { PushNotificationsManager } from "@/modules/settings/components/PushNotificationsManager";
 import { GoogleCalendarManager } from "@/modules/settings/components/GoogleCalendarManager";
+import { BackupManager } from "@/modules/settings/components/BackupManager";
 import { getOrSeedPipelineTriggers } from "@/modules/settings/pipelineTriggerActions";
 import { getOrSeedLeadRoutingRules } from "@/modules/settings/leadRoutingActions";
 import { getGoogleCalendarSettingsData } from "@/modules/settings/googleCalendarActions";
@@ -24,6 +25,7 @@ import {
   ShieldCheck,
   Send,
   Calendar,
+  Database,
   ChevronRight,
   ArrowLeft,
 } from "lucide-react";
@@ -39,7 +41,8 @@ type SettingsSection =
   | "currencies"
   | "pipelines"
   | "telegram"
-  | "calendar";
+  | "calendar"
+  | "backup";
 
 export default async function SettingsPage({
   searchParams,
@@ -126,7 +129,7 @@ export default async function SettingsPage({
   // ================= SUB-SECTION VIEW (when user clicked a menu item) =================
   if (
     activeSection &&
-    ["push", "employees", "security", "currencies", "pipelines", "telegram", "calendar"].includes(
+    ["push", "employees", "security", "currencies", "pipelines", "telegram", "calendar", "backup"].includes(
       activeSection
     )
   ) {
@@ -138,6 +141,7 @@ export default async function SettingsPage({
       pipelines: "Воронки и этапы продаж",
       telegram: "Telegram-бот и уведомления",
       calendar: "Google Календарь (Автосинхронизация)",
+      backup: "Резервное копирование системы",
     };
 
     return (
@@ -198,6 +202,8 @@ export default async function SettingsPage({
             isAdmin={isAdmin}
           />
         )}
+
+        {activeSection === "backup" && isAdmin && <BackupManager />}
       </div>
     );
   }
@@ -315,6 +321,15 @@ export default async function SettingsPage({
             iconBg: "bg-slate-200 text-slate-700",
             badge: "Admin",
             badgeStyle: "bg-slate-100 text-slate-700 border-slate-200",
+          },
+          {
+            href: "/settings?section=backup",
+            title: "Резервное копирование системы",
+            description: "Скачивание полной или компактной копии базы данных PostgreSQL в 1 клик",
+            icon: Database,
+            iconBg: "bg-emerald-100 text-emerald-700",
+            badge: "Admin",
+            badgeStyle: "bg-emerald-50 text-emerald-800 border-emerald-200",
           },
         ]
       : []),
